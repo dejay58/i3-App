@@ -1,0 +1,98 @@
+name: Build iOS App (Unsigned IPA)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    name: Build i3Cockpit.ipa (macOS + Xcode)
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Xcode & Swift Umgebung prüfen
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: XcodeGen prüfen & Xcode-Projekt erzeugen
+        run: |
+          if ! command -v xcodegen &> /dev/null; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+
+      - name: iOS Release-App kompilieren (unsigniert)
+        run: |
+          xcodebuild \
+            -project i3Cockpit.xcodeproj \
+            -scheme i3Cockpit \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
+            clean build
+
+      - name: i3Cockpit-unsigned.ipa schnüren
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/i3Cockpit.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Fehler: Kompilierte .app unter $APP_PATH nicht gefunden!"
+            exit 1
+          fi
+          rm -rf Payload i3Cockpit-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          chmod +x "Payload/i3Cockpit.app/i3Cockpit"
+          ditto -c -k --sequesterRsrc --keepParent Payload i3Cockpit-unsigned.ipa
+          ls -lh i3Cockpit-unsigned.ipa
+
+      - name: IPA als GitHub Actions Artefakt speichern
+        uses: actions/upload-artifact@v4
+        with:
+          name: i3Cockpit-unsigned-ipa
+          path: i3Cockpit-unsigned.ipa
+          retention-days: 30
+
+      - name: IPA direkt unter GitHub Releases veröffentlichen
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+            TITLE="i3 Cockpit ${TAG_NAME}"
+          else
+            TAG_NAME="latest-build"
+            TITLE="i3 Cockpit – Aktueller Build (#${{ github.run_number }})"
+          fi
+
+          NOTES="Fertig kompilierte, unsignierte iOS-App (\`i3Cockpit-unsigned.ipa\`) aus Commit \`${GITHUB_SHA::7}\`.
+
+          ### Installation auf dem iPhone (ohne Mac)
+          1. \`i3Cockpit-unsigned.ipa\` unten unter **Assets** herunterladen.
+          2. Mit **Sideloadly** (Windows/Linux) oder **SideStore / AltStore** öffnen und mit deiner normalen, kostenlosen Apple-ID signieren & installieren.
+          3. Auf dem iPhone unter *Einstellungen → Allgemein → VPN & Geräteverwaltung* deinem Entwicklerprofil vertrauen (sowie *Datenschutz & Sicherheit → Entwicklermodus* aktivieren)."
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" i3Cockpit-unsigned.ipa --clobber
+            gh release edit "$TAG_NAME" --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create "$TAG_NAME" i3Cockpit-unsigned.ipa --target "${{ github.sha }}" --title "$TITLE" --notes "$NOTES"
+          fi

@@ -1,0 +1,267 @@
+import SwiftUI
+import UIKit
+
+struct SetupAndSettingsView: View {
+    @EnvironmentObject private var store: VehicleStore
+    @Environment(\.openURL) private var openURL
+    @State private var showPortalSteps: Bool = true
+    @State private var copiedCodeFeedback: Bool = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                bmwConnectionSection
+                vehicleAndTariffSection
+                diagnosticsSection
+            }
+            .navigationTitle("Setup & Einstellungen")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    // MARK: - 1. BMW CarData Verbindung (OAuth Device Code)
+
+    @ViewBuilder
+    private var bmwConnectionSection: some View {
+        Section {
+            if store.isConnectedToBMW {
+                HStack {
+                    Image(systemName: "checkmark.seal.fill")
+                        .foregroundStyle(.green)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Verbunden mit BMW CarData")
+                            .font(.subheadline.weight(.semibold))
+                        if let vin = store.cachedVIN {
+                            Text("FIN: \(vin)")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Button {
+                    Task {
+                        await store.refreshVehicleData(forceMetadataReload: true)
+                    }
+                } label: {
+                    Label("Fahrzeugdaten, Bild & Reifen neu synchronisieren", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .disabled(store.isRefreshing)
+
+                Button(role: .destructive) {
+                    store.disconnectBMW()
+                } label: {
+                    Label("BMW-Verbindung trennen", systemImage: "rectangle.portrait.and.arrow.right")
+                }
+            } else {
+                DisclosureGroup("Einmalige Vorbereitung im MyBMW-Webportal (2 Min.)", isExpanded: $showPortalSteps) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("1. Öffne im Browser das MyBMW-Portal unter „Fahrzeugübersicht → BMW CarData“.")
+                        Text("2. Klicke unter Technischer Zugang auf „CarData Client erstellen“ und kopiere die angezeigte Client-ID sofort.")
+                        Text("3. Klicke darunter auf „Zugriff auf CarData API anfordern“ (Wichtig: NICHT im Portal auf „Gerät authentifizieren“ klicken – das erledigt diese App gleich automatisch!).")
+                        Text("4. Warte ca. 60 Sekunden und füge die Client-ID unten ein.")
+
+                        Button {
+                            if let url = URL(string: "https://bmw-cardata.bmwgroup.com/customer") {
+                                openURL(url)
+                            }
+                        } label: {
+                            Label("BMW CarData Portal im Browser öffnen", systemImage: "safari")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .padding(.top, 4)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
+                }
+
+                TextField("BMW CarData Client-ID einfügen", text: $store.clientIdInput)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .font(.subheadline.monospaced())
+
+                if let dc = store.pendingDeviceCode {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Bestätigungscode für BMW:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        HStack {
+                            Text(dc.userCode)
+                                .font(.title2.weight(.bold).monospaced())
+                                .foregroundStyle(.cyan)
+                            Spacer()
+                            Button {
+                                UIPasteboard.general.string = dc.userCode
+                                copiedCodeFeedback = true
+                            } label: {
+                                Label(copiedCodeFeedback ? "Kopiert" : "Kopieren", systemImage: copiedCodeFeedback ? "checkmark" : "doc.on.doc")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .buttonStyle(.bordered)
+                        }
+
+                        if let verifyURL = dc.resolvedVerificationURL {
+                            Button {
+                                UIPasteboard.general.string = dc.userCode
+                                openURL(verifyURL)
+                            } label: {
+                                Label("Bei BMW anmelden & Zugriff freigeben", systemImage: "arrow.up.right.square.fill")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.cyan)
+                        }
+
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Warte auf Bestätigung im Browser …")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Abbrechen", role: .cancel) {
+                                store.cancelAuthorizationPolling()
+                            }
+                            .font(.caption)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                } else {
+                    Button {
+                        copiedCodeFeedback = false
+                        Task {
+                            await store.startBMWAuthorization()
+                        }
+                    } label: {
+                        Label("Mit BMW CarData koppeln", systemImage: "key.radiowaves.forward.fill")
+                            .fontWeight(.semibold)
+                    }
+                    .disabled(store.clientIdInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+
+                if store.snapshot?.isDemoData != true {
+                    Button {
+                        store.activateDemoMode()
+                    } label: {
+                        Label("Demo-Fahrzeug (BMW i3 120 Ah) laden", systemImage: "wand.and.stars")
+                    }
+                }
+            }
+
+            if let error = store.errorMessage {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        } header: {
+            Text("BMW CarData Verbindung")
+        } footer: {
+            Text("Zugangstokens werden ausschließlich verschlüsselt im lokalen iOS-Schlüsselbund (Keychain) auf deinem iPhone gespeichert – ohne Fremdserver.")
+        }
+    }
+
+    // MARK: - 2. Modell & Stromtarife
+
+    private var vehicleAndTariffSection: some View {
+        Section("Dein BMW i3 & Strompreise") {
+            Picker("BMW i3 Modell", selection: $store.settings.variant) {
+                ForEach(I3Variant.allCases) { variant in
+                    Text("\(variant.displayName) (\(variant.productionYears))")
+                        .tag(variant)
+                }
+            }
+
+            HStack {
+                Text("AC Heim-/Wallbox-Preis")
+                Spacer()
+                Text(String(format: "%.2f €/kWh", store.settings.acPricePerKWh))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Stepper("", value: $store.settings.acPricePerKWh, in: 0.05...1.20, step: 0.01)
+                    .labelsHidden()
+            }
+
+            HStack {
+                Text("DC CCS-Schnellladepreis")
+                Spacer()
+                Text(String(format: "%.2f €/kWh", store.settings.dcPricePerKWh))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Stepper("", value: $store.settings.dcPricePerKWh, in: 0.15...1.50, step: 0.01)
+                    .labelsHidden()
+            }
+
+            Toggle("Dunkles Cockpit-Design erzwingen", isOn: $store.settings.forceDarkAppearance)
+        }
+    }
+
+    // MARK: - 3. API-Kontingent & Rohdaten-Inspektor
+
+    private var diagnosticsSection: some View {
+        Section("Diagnose & API-Kontingent") {
+            HStack {
+                Text("Heutige BMW API-Abrufe (UTC)")
+                Spacer()
+                Text("\(store.quotaTracker.activeCount()) / 50")
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(store.remainingDailyQuota < 10 ? .orange : .secondary)
+            }
+
+            if let cid = store.cachedContainerId {
+                HStack {
+                    Text("CarData Container-ID")
+                    Spacer()
+                    Text(cid)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            NavigationLink {
+                RawTelematicsInspectorView()
+            } label: {
+                Label("Empfangene CarData-Rohdaten ansehen", systemImage: "list.bullet.rectangle.portrait")
+            }
+        }
+    }
+}
+
+struct RawTelematicsInspectorView: View {
+    @EnvironmentObject private var store: VehicleStore
+
+    var body: some View {
+        List {
+            if let descriptors = store.snapshot?.rawDescriptors, !descriptors.isEmpty {
+                ForEach(descriptors) { item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.key)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                        HStack {
+                            if let unit = item.unit, !unit.isEmpty {
+                                Text("\(item.value) \(unit)")
+                                    .font(.subheadline.weight(.semibold))
+                            } else {
+                                Text(item.value)
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            Spacer()
+                            if let ts = item.timestamp {
+                                Text(ts.formatted(date: .numeric, time: .shortened))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            } else {
+                Text("Noch keine Telematik-Rohdaten vorhanden.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Telematik-Rohdaten")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

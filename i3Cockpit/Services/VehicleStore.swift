@@ -1,0 +1,682 @@
+import Foundation
+import SwiftUI
+import UIKit
+
+@MainActor
+final class VehicleStore: ObservableObject {
+    // MARK: - Veröffentlichter App-Zustand
+    @Published var settings: UserSettings {
+        didSet { saveSettings() }
+    }
+    @Published var snapshot: VehicleSnapshot?
+    @Published var chargingSessions: [ChargingSessionItem] = []
+    @Published var trips: [RecordedTrip] = []
+    @Published var vehicleImage: UIImage?
+    @Published var quotaTracker: DailyQuotaTracker
+
+    // Auth & Setup
+    @Published var clientIdInput: String = ""
+    @Published var includeStreamingScope: Bool = false
+    @Published var authSession: StoredAuthSession?
+    @Published var pendingDeviceCode: DeviceCodeResponse?
+    @Published var isPollingAuth: Bool = false
+
+    // Ladezustände & Meldungen
+    @Published var isRefreshing: Bool = false
+    @Published var isLoadingChargingHistory: Bool = false
+    @Published var statusBannerMessage: String?
+    @Published var errorMessage: String?
+
+    // Gecachte BMW-Metadaten (spart wertvolle API-Calls aus dem 50/Tag-Budget)
+    @Published var cachedVIN: String?
+    @Published var cachedContainerId: String?
+    @Published var cachedBasicData: VehicleBasicDataDto?
+
+    private let client = BMWCarDataClient()
+    private var authPollingTask: Task<Void, Never>?
+
+    private enum StorageKeys {
+        static let settings = "i3cockpit.settings.v1"
+        static let snapshot = "i3cockpit.snapshot.v1"
+        static let charging = "i3cockpit.charging.v1"
+        static let trips = "i3cockpit.trips.v1"
+        static let quota = "i3cockpit.quota.v1"
+        static let cachedVIN = "i3cockpit.vin.v1"
+        static let cachedContainerId = "i3cockpit.containerId.v1"
+        static let cachedBasicData = "i3cockpit.basicData.v1"
+        static let savedClientId = "i3cockpit.clientId.v1"
+    }
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: StorageKeys.settings),
+           let decoded = try? JSONDecoder().decode(UserSettings.self, from: data) {
+            self.settings = decoded
+        } else {
+            self.settings = UserSettings()
+        }
+
+        if let qData = UserDefaults.standard.data(forKey: StorageKeys.quota),
+           let decodedQuota = try? JSONDecoder().decode(DailyQuotaTracker.self, from: qData) {
+            self.quotaTracker = decodedQuota
+        } else {
+            self.quotaTracker = DailyQuotaTracker(utcDayKey: DailyQuotaTracker.currentUTCDayKey(), requestCount: 0)
+        }
+
+        self.cachedVIN = UserDefaults.standard.string(forKey: StorageKeys.cachedVIN)
+        self.cachedContainerId = UserDefaults.standard.string(forKey: StorageKeys.cachedContainerId)
+        self.clientIdInput = UserDefaults.standard.string(forKey: StorageKeys.savedClientId) ?? ""
+
+        if let bData = UserDefaults.standard.data(forKey: StorageKeys.cachedBasicData) {
+            self.cachedBasicData = try? JSONDecoder().decode(VehicleBasicDataDto.self, from: bData)
+        }
+        if let sData = UserDefaults.standard.data(forKey: StorageKeys.snapshot) {
+            self.snapshot = try? JSONDecoder().decode(VehicleSnapshot.self, from: sData)
+        }
+        if let cData = UserDefaults.standard.data(forKey: StorageKeys.charging),
+           let sessions = try? JSONDecoder().decode([ChargingSessionItem].self, from: cData) {
+            self.chargingSessions = sessions
+        }
+        if let tData = UserDefaults.standard.data(forKey: StorageKeys.trips),
+           let loadedTrips = try? JSONDecoder().decode([RecordedTrip].self, from: tData) {
+            self.trips = loadedTrips
+        }
+
+        self.authSession = KeychainHelper.loadSession()
+        if let session = self.authSession, self.clientIdInput.isEmpty {
+            self.clientIdInput = session.clientId
+        }
+
+        loadCachedVehicleImage()
+
+        // Beim ersten Start ohne Account direkt anschauliche i3 Demo-Daten zeigen
+        if self.authSession == nil && self.snapshot == nil {
+            activateDemoMode()
+        }
+    }
+
+    var isConnectedToBMW: Bool {
+        authSession != nil
+    }
+
+    var remainingDailyQuota: Int {
+        max(0, 50 - quotaTracker.activeCount())
+    }
+
+    // MARK: - Demo-Modus
+
+    func activateDemoMode() {
+        let demoSnap = DemoDataFactory.makeSnapshot(settings: settings)
+        self.snapshot = demoSnap
+        self.chargingSessions = DemoDataFactory.makeChargingHistory()
+        self.trips = DemoDataFactory.makeTrips()
+        self.errorMessage = nil
+        self.statusBannerMessage = "Demo-Modus aktiv – verbinde im Tab „Setup“ jederzeit deine BMW CarData Client-ID."
+        persistSnapshotAndLists()
+    }
+
+    // MARK: - OAuth Device Code Kopplung starten
+
+    func startBMWAuthorization() async {
+        let trimmedId = clientIdInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedId.isEmpty else {
+            errorMessage = "Bitte gib zuerst deine BMW CarData Client-ID aus dem MyBMW-Portal ein."
+            return
+        }
+
+        UserDefaults.standard.set(trimmedId, forKey: StorageKeys.savedClientId)
+        errorMessage = nil
+        statusBannerMessage = nil
+        authPollingTask?.cancel()
+
+        let pkce = PKCEHelper.generate()
+
+        do {
+            let dc = try await client.requestDeviceCode(
+                clientId: trimmedId,
+                codeChallenge: pkce.challenge,
+                includeStreamingScope: includeStreamingScope
+            )
+            self.pendingDeviceCode = dc
+            self.isPollingAuth = true
+
+            authPollingTask = Task { [weak self] in
+                guard let self else { return }
+                let pollIntervalSec = UInt64(max(4, dc.interval ?? 5))
+                let deadline = Date().addingTimeInterval(TimeInterval(dc.expiresIn ?? 600))
+
+                while !Task.isCancelled && Date() < deadline {
+                    try? await Task.sleep(nanoseconds: pollIntervalSec * 1_000_000_000)
+                    if Task.isCancelled { break }
+
+                    do {
+                        if let newSession = try await self.client.pollDeviceToken(
+                            clientId: trimmedId,
+                            deviceCode: dc.deviceCode,
+                            codeVerifier: pkce.verifier
+                        ) {
+                            KeychainHelper.saveSession(newSession)
+                            self.authSession = newSession
+                            self.pendingDeviceCode = nil
+                            self.isPollingAuth = false
+                            self.statusBannerMessage = "Erfolgreich mit BMW CarData verbunden! Lade Fahrzeugdaten …"
+                            await self.refreshVehicleData(forceMetadataReload: true)
+                            return
+                        }
+                    } catch {
+                        self.pendingDeviceCode = nil
+                        self.isPollingAuth = false
+                        self.errorMessage = error.localizedDescription
+                        return
+                    }
+                }
+
+                if !Task.isCancelled {
+                    self.pendingDeviceCode = nil
+                    self.isPollingAuth = false
+                    self.errorMessage = "Zeitüberschreitung bei der BMW-Freigabe. Bitte starte den Vorgang erneut."
+                }
+            }
+        } catch {
+            self.isPollingAuth = false
+            self.errorMessage = error.localizedDescription
+        }
+    }
+
+    func cancelAuthorizationPolling() {
+        authPollingTask?.cancel()
+        isPollingAuth = false
+        pendingDeviceCode = nil
+    }
+
+    func disconnectBMW() {
+        cancelAuthorizationPolling()
+        KeychainHelper.deleteSession()
+        authSession = nil
+        cachedVIN = nil
+        cachedContainerId = nil
+        cachedBasicData = nil
+        vehicleImage = nil
+        UserDefaults.standard.removeObject(forKey: StorageKeys.cachedVIN)
+        UserDefaults.standard.removeObject(forKey: StorageKeys.cachedContainerId)
+        UserDefaults.standard.removeObject(forKey: StorageKeys.cachedBasicData)
+        deleteCachedVehicleImage()
+        activateDemoMode()
+    }
+
+    // MARK: - Fahrzeugdaten aktualisieren (extrem sparsam mit dem 50/Tag-Kontingent!)
+
+    func refreshVehicleData(forceMetadataReload: Bool = false) async {
+        guard authSession != nil else {
+            if snapshot?.isDemoData == true {
+                snapshot = DemoDataFactory.makeSnapshot(settings: settings)
+            }
+            return
+        }
+
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        errorMessage = nil
+        defer { isRefreshing = false }
+
+        do {
+            let token = try await validAccessToken()
+
+            // 1. VIN ermitteln (nur beim ersten Mal oder bei Reset -> spart 1 API Call)
+            let vin: String
+            if let existingVIN = cachedVIN, !existingVIN.isEmpty, !forceMetadataReload {
+                vin = existingVIN
+            } else {
+                let mappings = try await client.fetchVehicleMappings(accessToken: token) { [weak self] in
+                    self?.recordQuotaCall()
+                }
+                guard let chosen = mappings.first(where: { $0.mappingType?.uppercased() == "PRIMARY" }) ?? mappings.first else {
+                    throw BMWAPIError.noPrimaryVehicleFound
+                }
+                vin = chosen.vin
+                cachedVIN = vin
+                UserDefaults.standard.set(vin, forKey: StorageKeys.cachedVIN)
+            }
+
+            // 2. Basisdaten einmalig laden & BMW i3 Variante automatisch erkennen
+            if cachedBasicData == nil || forceMetadataReload {
+                if let basic = try? await client.fetchBasicData(vin: vin, accessToken: token, onQuotaCall: { [weak self] in
+                    self?.recordQuotaCall()
+                }) {
+                    cachedBasicData = basic
+                    if let encoded = try? JSONEncoder().encode(basic) {
+                        UserDefaults.standard.set(encoded, forKey: StorageKeys.cachedBasicData)
+                    }
+                    autoSelectI3VariantIfNeeded(from: basic)
+                }
+            }
+
+            // 3. Fahrzeugbild einmalig laden und lokal auf dem iPhone speichern
+            if vehicleImage == nil || forceMetadataReload {
+                if let imgData = try? await client.fetchVehicleImage(vin: vin, accessToken: token, onQuotaCall: { [weak self] in
+                    self?.recordQuotaCall()
+                }), let uiImg = UIImage(data: imgData) {
+                    vehicleImage = uiImg
+                    saveVehicleImageToDisk(imgData)
+                }
+            }
+
+            // 4. Container-ID prüfen oder einmalig anlegen
+            let containerId: String
+            if let existingContainer = cachedContainerId, !existingContainer.isEmpty, !forceMetadataReload {
+                containerId = existingContainer
+            } else {
+                let cid = try await client.findOrCreateContainer(accessToken: token) { [weak self] in
+                    self?.recordQuotaCall()
+                }
+                containerId = cid
+                cachedContainerId = cid
+                UserDefaults.standard.set(cid, forKey: StorageKeys.cachedContainerId)
+            }
+
+            // 5. Eigentlicher Telematik-Abruf (im Alltag der EINZIGE verbrauchte Call!)
+            let telematics: [String: TelematicDataEntryDto]
+            do {
+                telematics = try await client.fetchTelematicData(vin: vin, containerId: containerId, accessToken: token) { [weak self] in
+                    self?.recordQuotaCall()
+                }
+            } catch BMWAPIError.serverError(let code, _) where code == 404 || code == 400 {
+                // Falls der Container im BMW-Portal gelöscht wurde: einmal neu suchen/anlegen
+                let newCid = try await client.findOrCreateContainer(accessToken: token) { [weak self] in
+                    self?.recordQuotaCall()
+                }
+                cachedContainerId = newCid
+                UserDefaults.standard.set(newCid, forKey: StorageKeys.cachedContainerId)
+                telematics = try await client.fetchTelematicData(vin: vin, containerId: newCid, accessToken: token) { [weak self] in
+                    self?.recordQuotaCall()
+                }
+            }
+
+            // Optional beim Setup einmalig Reifendiagnose & Ladehistorie mitladen
+            var tyreSummary = snapshot?.isDemoData == false ? snapshot?.tireSummary : nil
+            var tyreOK = snapshot?.isDemoData == false ? (snapshot?.tireStatusOK ?? true) : true
+            if forceMetadataReload {
+                if let tyres = try? await client.fetchTyreDiagnosis(vin: vin, accessToken: token, onQuotaCall: { [weak self] in
+                    self?.recordQuotaCall()
+                }) {
+                    let parsed = Self.parseTyreSummary(tyres)
+                    tyreSummary = parsed.summary
+                    tyreOK = parsed.isOK
+                }
+            }
+
+            let previousRealSnapshot = (snapshot?.isDemoData == false) ? snapshot : nil
+            let builtSnapshot = buildSnapshot(
+                vin: vin,
+                basic: cachedBasicData,
+                telematics: telematics,
+                tyreSummary: tyreSummary,
+                tyreOK: tyreOK
+            )
+
+            // Automatische Fahrtenbuch-Aufzeichnung bei gestiegenem Kilometerstand
+            if let prev = previousRealSnapshot {
+                detectAndAppendTripIfMoved(previous: prev, current: builtSnapshot)
+            } else if snapshot?.isDemoData == true {
+                trips = []
+                chargingSessions = []
+            }
+
+            self.snapshot = builtSnapshot
+            self.statusBannerMessage = nil
+            persistSnapshotAndLists()
+
+            if forceMetadataReload || chargingSessions.isEmpty {
+                await loadChargingHistory()
+            }
+        } catch BMWAPIError.unauthorized {
+            // Einmalig Token-Refresh erzwingen
+            if let currentSession = authSession, currentSession.isRefreshTokenValid {
+                do {
+                    let refreshed = try await client.refreshSession(currentSession)
+                    KeychainHelper.saveSession(refreshed)
+                    authSession = refreshed
+                    errorMessage = nil
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            } else {
+                errorMessage = "BMW-Sitzung abgelaufen. Bitte im Tab „Setup“ einmal neu koppeln."
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Ladehistorie abrufen (30 Tage)
+
+    func loadChargingHistory() async {
+        guard authSession != nil else { return }
+        guard !isLoadingChargingHistory else { return }
+        isLoadingChargingHistory = true
+        defer { isLoadingChargingHistory = false }
+
+        do {
+            let token = try await validAccessToken()
+            guard let vin = cachedVIN, !vin.isEmpty else { return }
+
+            let rawSessions = try await client.fetchChargingHistory(vin: vin, daysBack: 30, accessToken: token) { [weak self] in
+                self?.recordQuotaCall()
+            }
+
+            let mapped: [ChargingSessionItem] = rawSessions.enumerated().compactMap { index, dto in
+                let startSec = TimeInterval(dto.startTime ?? 0)
+                let endSec = TimeInterval(dto.endTime ?? dto.startTime ?? 0)
+                // BMW nutzt teils Sekunden, teils Millisekunden im Epoch-Feld
+                let normalizedStart = startSec > 10_000_000_000 ? (startSec / 1000.0) : startSec
+                let normalizedEnd = endSec > 10_000_000_000 ? (endSec / 1000.0) : endSec
+
+                let startDate = normalizedStart > 0 ? Date(timeIntervalSince1970: normalizedStart) : Date()
+                let endDate = normalizedEnd > 0 ? Date(timeIntervalSince1970: normalizedEnd) : startDate
+                let durationMin = max(1, (dto.totalChargingDurationSec ?? Int(endDate.timeIntervalSince(startDate))) / 60)
+
+                let kwh = dto.energyConsumedFromPowerGridKwh ?? 0.0
+                let avgBlockKW = dto.chargingBlocks?.compactMap { $0.averagePowerGridKw }.max()
+                let derivedKW = durationMin > 0 ? (kwh / (Double(durationMin) / 60.0)) : nil
+                let powerKW = avgBlockKW ?? derivedKW
+                let isDC = (powerKW ?? 0.0) > 13.0
+
+                let provider = dto.publicChargingPoint?.potentialChargingPointMatches?.first?.providerName
+                let locationTitle: String
+                if let addr = dto.chargingLocation?.formattedAddress, !addr.isEmpty {
+                    locationTitle = addr
+                } else if let city = dto.chargingLocation?.municipality, !city.isEmpty {
+                    locationTitle = city
+                } else {
+                    locationTitle = isDC ? "DC-Schnellladung" : "AC-Ladevorgang"
+                }
+
+                return ChargingSessionItem(
+                    id: "\(dto.startTime ?? Int64(index))-\(dto.displayedSoc ?? 0)",
+                    startDate: startDate,
+                    endDate: endDate,
+                    durationMinutes: durationMin,
+                    startSoc: dto.displayedStartSoc ?? 0,
+                    endSoc: dto.displayedSoc ?? 0,
+                    gridEnergyKWh: kwh,
+                    peakOrAvgPowerKW: powerKW,
+                    isDCFastCharge: isDC,
+                    locationTitle: locationTitle,
+                    providerName: provider,
+                    mileageKm: dto.mileage,
+                    preconditioningUsed: dto.isPreconditioningActivated ?? false
+                )
+            }.sorted(by: { $0.startDate > $1.startDate })
+
+            self.chargingSessions = mapped
+            persistSnapshotAndLists()
+        } catch {
+            self.errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Hilfsmethoden & Telematik-Auswertung
+
+    private func validAccessToken() async throws -> String {
+        guard let session = authSession else {
+            throw BMWAPIError.unauthorized("Nicht angemeldet.")
+        }
+        if session.isAccessTokenValid {
+            return session.accessToken
+        }
+        let refreshed = try await client.refreshSession(session)
+        KeychainHelper.saveSession(refreshed)
+        self.authSession = refreshed
+        return refreshed.accessToken
+    }
+
+    private func recordQuotaCall() {
+        quotaTracker.registerCall()
+        if let encoded = try? JSONEncoder().encode(quotaTracker) {
+            UserDefaults.standard.set(encoded, forKey: StorageKeys.quota)
+        }
+    }
+
+    private func autoSelectI3VariantIfNeeded(from basic: VehicleBasicDataDto) {
+        let grossStr = basic.reessNominalCapacityGross?.stringValue ?? basic.hvsMaxEnergyAbsolute?.stringValue ?? ""
+        let grossVal = Double(grossStr.replacingOccurrences(of: ",", with: ".")) ?? 0
+        let modelUpper = (basic.modelName ?? "").uppercased()
+        let isS = modelUpper.contains("I3S")
+        let isRex = (basic.propulsionType ?? "").uppercased().contains("REX") || modelUpper.contains("REX")
+
+        if grossVal >= 38.0 {
+            settings.variant = isS ? .i3s_120 : .i3_120
+        } else if grossVal >= 28.0 {
+            if isRex {
+                settings.variant = .i3_94_rex
+            } else {
+                settings.variant = isS ? .i3s_94 : .i3_94
+            }
+        } else if grossVal >= 17.0 {
+            settings.variant = isRex ? .i3_60_rex : .i3_60
+        }
+    }
+
+    private func buildSnapshot(
+        vin: String,
+        basic: VehicleBasicDataDto?,
+        telematics: [String: TelematicDataEntryDto],
+        tyreSummary: String?,
+        tyreOK: Bool
+    ) -> VehicleSnapshot {
+        // SoC: Beim BMW i3 aus den 3 möglichen Feldern immer den aktuellsten gültigen Wert wählen!
+        let socCandidates = [
+            telematics["vehicle.powertrain.electric.battery.stateOfCharge.displayed"],
+            telematics["vehicle.drivetrain.batteryManagement.header"],
+            telematics["vehicle.drivetrain.electricEngine.charging.level"]
+        ].compactMap { entry -> (Double, Date)? in
+            guard let val = entry?.doubleValue else { return nil }
+            return (val, entry?.parsedDate ?? Date.distantPast)
+        }.sorted(by: { $0.1 > $1.1 })
+
+        let soc = socCandidates.first?.0 ?? snapshot?.socPercent ?? 0.0
+        let targetSoc = telematics["vehicle.powertrain.electric.battery.stateOfCharge.target"]?.doubleValue
+        let kombiRange = telematics["vehicle.drivetrain.electricEngine.kombiRemainingElectricRange"]?.doubleValue
+        let odometer = telematics["vehicle.vehicle.travelledDistance"]?.doubleValue
+
+        let portRaw = telematics["vehicle.body.chargingPort.status"]?.cleanString?.uppercased() ?? ""
+        let chgRaw = telematics["vehicle.drivetrain.electricEngine.charging.status"]?.cleanString?.uppercased() ?? ""
+        let isPlugged = portRaw.contains("CONNECT") && !portRaw.contains("DISCONNECT")
+
+        let chargingState: ChargingState
+        if chgRaw.contains("ACTIVE") || chgRaw == "CHARGING" {
+            chargingState = .charging
+        } else if chgRaw.contains("ERROR") {
+            chargingState = .error
+        } else if chgRaw.contains("ENDED") || chgRaw.contains("COMPLETE") || (isPlugged && soc >= (targetSoc ?? 100.0)) {
+            chargingState = .complete
+        } else if isPlugged {
+            chargingState = .pluggedIdle
+        } else if portRaw.contains("DISCONNECT") || chgRaw.contains("NOCHARGING") {
+            chargingState = .unplugged
+        } else {
+            chargingState = .unknown
+        }
+
+        // Ladeleistung: BMW sendet in Watt (oder kW), nur gültig solange aktiv geladen wird
+        var powerKW: Double? = nil
+        if chargingState == .charging, let rawPower = telematics["vehicle.powertrain.electric.battery.charging.power"]?.doubleValue {
+            let unit = telematics["vehicle.powertrain.electric.battery.charging.power"]?.unit?.lowercased() ?? "w"
+            powerKW = (unit == "kw" || rawPower < 100.0) ? rawPower : (rawPower / 1000.0)
+        }
+
+        let remMinutes: Int?
+        if let mins = telematics["vehicle.drivetrain.electricEngine.charging.timeToFullyCharged"]?.doubleValue, mins > 0 {
+            remMinutes = Int(mins.rounded())
+        } else {
+            remMinutes = nil
+        }
+
+        let acLimit = telematics["vehicle.powertrain.electric.battery.charging.acLimit.selected"]?.doubleValue
+        let lat = telematics["vehicle.cabin.infotainment.navigation.currentLocation.latitude"]?.doubleValue
+        let lon = telematics["vehicle.cabin.infotainment.navigation.currentLocation.longitude"]?.doubleValue
+        let alt = telematics["vehicle.cabin.infotainment.navigation.currentLocation.altitude"]?.doubleValue
+
+        // Verriegelung & Klappen
+        let doorStatusRaw = telematics["vehicle.cabin.door.status"]?.cleanString
+        let isLocked: Bool?
+        if let upper = doorStatusRaw?.uppercased() {
+            if upper.contains("LOCKED") || upper.contains("SECURED") {
+                isLocked = !upper.contains("UNLOCKED")
+            } else {
+                isLocked = nil
+            }
+        } else {
+            isLocked = nil
+        }
+
+        var openItems: [String] = []
+        if let trunk = telematics["vehicle.body.trunk.door.isOpen"]?.cleanString?.uppercased(),
+           trunk == "TRUE" || trunk == "1" || trunk == "OPEN" {
+            openItems.append("Kofferraum offen")
+        }
+
+        let precond = telematics["vehicle.cabin.hvac.preconditioning.status.comfortState"]?.cleanString
+
+        let rawList: [RawDescriptorItem] = telematics.compactMap { key, entry in
+            guard let clean = entry.cleanString else { return nil }
+            return RawDescriptorItem(key: key, value: clean, unit: entry.unit, timestamp: entry.parsedDate)
+        }.sorted(by: { $0.key < $1.key })
+
+        let newestVehicleTS = rawList.compactMap { $0.timestamp }.max()
+
+        let modelTitle: String
+        if let bName = basic?.modelName, !bName.isEmpty {
+            modelTitle = "\(basic?.brand ?? "BMW") \(bName)"
+        } else {
+            modelTitle = settings.variant.displayName
+        }
+
+        return VehicleSnapshot(
+            vin: vin,
+            modelLabel: modelTitle,
+            colorLabel: basic?.colourDescription,
+            constructionDate: basic?.constructionDate,
+            headUnit: basic?.headUnit,
+            isDemoData: false,
+            socPercent: soc,
+            targetSocPercent: targetSoc,
+            kombiRangeKm: kombiRange,
+            odometerKm: odometer,
+            chargingState: chargingState,
+            isPluggedIn: isPlugged,
+            chargingPowerKW: powerKW,
+            remainingChargingMinutes: remMinutes,
+            acCurrentLimitA: acLimit,
+            latitude: lat,
+            longitude: lon,
+            altitudeM: alt,
+            isLocked: isLocked,
+            lockRawText: doorStatusRaw,
+            allDoorsClosed: openItems.isEmpty,
+            allWindowsClosed: true,
+            openItems: openItems,
+            tirePressuresBar: [:],
+            tireSummary: tyreSummary,
+            tireStatusOK: tyreOK,
+            rexFuelPercent: nil,
+            rexRangeKm: nil,
+            preconditioningText: precond,
+            lastVehicleTimestamp: newestVehicleTS,
+            fetchedAt: Date(),
+            rawDescriptors: rawList
+        )
+    }
+
+    private func detectAndAppendTripIfMoved(previous: VehicleSnapshot, current: VehicleSnapshot) {
+        guard let prevOdo = previous.odometerKm,
+              let currOdo = current.odometerKm,
+              currOdo - prevOdo >= 1.0 else {
+            return
+        }
+
+        let distance = currOdo - prevOdo
+        let socDrop = max(0.0, previous.socPercent - current.socPercent)
+        let energyUsed: Double
+        if socDrop > 0.5 {
+            energyUsed = settings.effectiveNetCapacityKWh * (socDrop / 100.0)
+        } else {
+            // Falls zwischendurch geladen wurde, mit typischem Verbrauch schätzen
+            energyUsed = (distance / 100.0) * settings.effectiveConsumptionKWhPer100Km
+        }
+        let cons = distance > 0 ? (energyUsed / distance) * 100.0 : settings.effectiveConsumptionKWhPer100Km
+
+        let newTrip = RecordedTrip(
+            id: UUID(),
+            timestamp: current.lastVehicleTimestamp ?? Date(),
+            startOdometerKm: prevOdo,
+            endOdometerKm: currOdo,
+            distanceKm: distance,
+            startSocPercent: previous.socPercent,
+            endSocPercent: current.socPercent,
+            estimatedEnergyUsedKWh: energyUsed,
+            consumptionKWhPer100Km: cons
+        )
+        trips.insert(newTrip, at: 0)
+        if trips.count > 100 {
+            trips = Array(trips.prefix(100))
+        }
+    }
+
+    private static func parseTyreSummary(_ dto: SmartMaintenanceTyreDiagnosisDto) -> (summary: String?, isOK: Bool) {
+        guard let mounted = dto.passengerCar?.mountedTyres else { return (nil, true) }
+        let quality = mounted.aggregatedQualityStatus?.qualityStatus ?? mounted.aggregatedQualityStatus?.value ?? "OK"
+        let fl = mounted.frontLeft
+        let maker = fl?.tread?.manufacturer
+        let design = fl?.tread?.treadDesign
+        let dim = fl?.dimension?.value
+        let season = fl?.season?.season ?? fl?.season?.value
+
+        let parts = [maker, design, dim, season].compactMap { $0 }.filter { !$0.isEmpty }
+        let summary = parts.isEmpty ? "Reifendiagnose: \(quality)" : parts.joined(separator: " · ")
+        let isOK = !quality.uppercased().contains("RED") && !quality.uppercased().contains("DEFECT")
+        return (summary, isOK)
+    }
+
+    // MARK: - Persistenz
+
+    private func saveSettings() {
+        if let data = try? JSONEncoder().encode(settings) {
+            UserDefaults.standard.set(data, forKey: StorageKeys.settings)
+        }
+    }
+
+    private func persistSnapshotAndLists() {
+        if let snap = snapshot, let data = try? JSONEncoder().encode(snap) {
+            UserDefaults.standard.set(data, forKey: StorageKeys.snapshot)
+        }
+        if let cData = try? JSONEncoder().encode(chargingSessions) {
+            UserDefaults.standard.set(cData, forKey: StorageKeys.charging)
+        }
+        if let tData = try? JSONEncoder().encode(trips) {
+            UserDefaults.standard.set(tData, forKey: StorageKeys.trips)
+        }
+    }
+
+    private var cachedImageFileURL: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("bmw_i3_vehicle.png")
+    }
+
+    private func saveVehicleImageToDisk(_ data: Data) {
+        guard let url = cachedImageFileURL else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    private func loadCachedVehicleImage() {
+        guard let url = cachedImageFileURL,
+              let data = try? Data(contentsOf: url),
+              let img = UIImage(data: data) else {
+            return
+        }
+        self.vehicleImage = img
+    }
+
+    private func deleteCachedVehicleImage() {
+        guard let url = cachedImageFileURL else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+}
