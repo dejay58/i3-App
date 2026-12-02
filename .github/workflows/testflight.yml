@@ -21,20 +21,12 @@ jobs:
       - name: Repository auschecken
         uses: actions/checkout@v4
 
-      - name: Prüfen ob App Store Connect API-Secrets hinterlegt sind
+      - name: Prüfen ob ASC_KEY_P8 Secret hinterlegt ist
         env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
-          MISSING=0
-          for VAR in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
-            if [ -z "${!VAR}" ]; then
-              echo "::error::GitHub Secret '$VAR' fehlt! Bitte unter Settings -> Secrets and variables -> Actions anlegen."
-              MISSING=1
-            fi
-          done
-          if [ "$MISSING" -eq 1 ]; then
+          if [ -z "$ASC_KEY_P8" ]; then
+            echo "::error::GitHub Secret 'ASC_KEY_P8' fehlt! Bitte den Inhalt von AuthKey_66DMSR2K5S.p8 unter Settings -> Secrets and variables -> Actions als 'ASC_KEY_P8' speichern."
             exit 1
           fi
 
@@ -50,9 +42,10 @@ jobs:
 
       - name: App Store Connect API-Key (.p8) bereitstellen
         env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          SECRET_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
+          ASC_KEY_ID="${SECRET_KEY_ID:-66DMSR2K5S}"
           KEY_DIR="$RUNNER_TEMP/asc_keys"
           mkdir -p "$KEY_DIR"
           KEY_FILE="$KEY_DIR/AuthKey_${ASC_KEY_ID}.p8"
@@ -121,10 +114,13 @@ jobs:
 
       - name: iOS Archive erstellen (Automatic Signing via App Store Connect API)
         env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          SECRET_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          SECRET_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
+          ASC_KEY_ID="${SECRET_KEY_ID:-66DMSR2K5S}"
+          ASC_ISSUER_ID="${SECRET_ISSUER_ID:-ad2c7ce1-ae7b-4f07-8383-9127b5490ea3}"
           KEY_FILE="$RUNNER_TEMP/asc_keys/AuthKey_${ASC_KEY_ID}.p8"
+
           xcodebuild archive \
             -project i3Cockpit.xcodeproj \
             -scheme i3Cockpit \
@@ -139,10 +135,12 @@ jobs:
       - name: Signieren & direkt zu TestFlight (App Store Connect) hochladen
         env:
           SECRET_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          SECRET_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          SECRET_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           APPLE_TEAM_ID="${SECRET_TEAM_ID:-H4JX7W5JSY}"
+          ASC_KEY_ID="${SECRET_KEY_ID:-66DMSR2K5S}"
+          ASC_ISSUER_ID="${SECRET_ISSUER_ID:-ad2c7ce1-ae7b-4f07-8383-9127b5490ea3}"
           KEY_FILE="$RUNNER_TEMP/asc_keys/AuthKey_${ASC_KEY_ID}.p8"
           EXPORT_PLIST="$RUNNER_TEMP/ExportOptions.plist"
 
