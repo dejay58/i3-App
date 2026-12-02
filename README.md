@@ -1,5 +1,8 @@
 # i3 Cockpit – Native SwiftUI iPhone-App für den BMW i3
 
+> **Direkt-Download der fertigen iPhone-App (`.ipa`):**  
+> [**Hier unter Releases `i3Cockpit-unsigned.ipa` herunterladen**](https://github.com/dejay58/i3-App/releases)
+
 Eine schlanke, werbefreie **native iOS-App (SwiftUI, ab iOS 17)** speziell für den **BMW i3 / i3s (60 Ah, 94 Ah, 120 Ah & REx)** auf Basis der offiziellen, kostenlosen **BMW CarData Customer API** (gemäß EU Data Act).
 
 Komplett **ohne eigenen Mac** und **ohne kostenpflichtigen Apple Developer Account** kompilierbar über **GitHub Actions** (`macos-latest` + Xcode).
