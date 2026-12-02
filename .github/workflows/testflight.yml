@@ -21,16 +21,14 @@ jobs:
       - name: Repository auschecken
         uses: actions/checkout@v4
 
-      - name: Prüfen ob Apple-Secrets hinterlegt sind
+      - name: Prüfen ob App Store Connect API-Secrets hinterlegt sind
         env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           MISSING=0
-          for VAR in APPLE_TEAM_ID APP_BUNDLE_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+          for VAR in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
             if [ -z "${!VAR}" ]; then
               echo "::error::GitHub Secret '$VAR' fehlt! Bitte unter Settings -> Secrets and variables -> Actions anlegen."
               MISSING=1
@@ -68,16 +66,19 @@ jobs:
 
       - name: XcodeGen-Projekt für Automatic Cloud Signing konfigurieren
         env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+          SECRET_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SECRET_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
           MARKETING_VER: ${{ inputs.marketing_version || '1.0.0' }}
         run: |
+          APPLE_TEAM_ID="${SECRET_TEAM_ID:-H4JX7W5JSY}"
+          APP_BUNDLE_ID="${SECRET_BUNDLE_ID:-at.dejay58.i3cockpit}"
           BUILD_NUM="$(date -u +%Y%m%d%H%M)"
-          echo "Verwende Version ${MARKETING_VER} (Build ${BUILD_NUM})"
+          echo "Verwende Team ${APPLE_TEAM_ID}, Bundle ${APP_BUNDLE_ID}, Version ${MARKETING_VER} (Build ${BUILD_NUM})"
+
           cat > project.yml <<EOF
           name: i3Cockpit
           options:
-            bundleIdPrefix: app.i3cockpit
+            bundleIdPrefix: at.dejay58
             deploymentTarget:
               iOS: "17.0"
             developmentLanguage: de
@@ -137,10 +138,11 @@ jobs:
 
       - name: Signieren & direkt zu TestFlight (App Store Connect) hochladen
         env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SECRET_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
+          APPLE_TEAM_ID="${SECRET_TEAM_ID:-H4JX7W5JSY}"
           KEY_FILE="$RUNNER_TEMP/asc_keys/AuthKey_${ASC_KEY_ID}.p8"
           EXPORT_PLIST="$RUNNER_TEMP/ExportOptions.plist"
 

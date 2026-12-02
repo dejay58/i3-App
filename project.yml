@@ -24,7 +24,7 @@ targets:
           - Info.plist
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.i3cockpit.ios
+        PRODUCT_BUNDLE_IDENTIFIER: at.dejay58.i3cockpit
         INFOPLIST_FILE: i3Cockpit/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         SUPPORTS_MACCATALYST: NO
