@@ -1,0 +1,177 @@
+name: Upload to TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      marketing_version:
+        description: "App-Version (z. B. 1.0.0)"
+        required: false
+        default: "1.0.0"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-testflight:
+    name: Archive, Cloud-Sign & Upload to TestFlight
+    runs-on: macos-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Prüfen ob Apple-Secrets hinterlegt sind
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          MISSING=0
+          for VAR in APPLE_TEAM_ID APP_BUNDLE_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            if [ -z "${!VAR}" ]; then
+              echo "::error::GitHub Secret '$VAR' fehlt! Bitte unter Settings -> Secrets and variables -> Actions anlegen."
+              MISSING=1
+            fi
+          done
+          if [ "$MISSING" -eq 1 ]; then
+            exit 1
+          fi
+
+      - name: Temporären macOS-Schlüsselbund für Xcode entsperren
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/testflight-signing.keychain-db"
+          KEYCHAIN_PASS="$(uuidgen)"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
+          security default-keychain -s "$KEYCHAIN_PATH"
+
+      - name: App Store Connect API-Key (.p8) bereitstellen
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          KEY_DIR="$RUNNER_TEMP/asc_keys"
+          mkdir -p "$KEY_DIR"
+          KEY_FILE="$KEY_DIR/AuthKey_${ASC_KEY_ID}.p8"
+
+          if echo "$ASC_KEY_P8" | grep -q "BEGIN PRIVATE KEY"; then
+            printf "%s\n" "$ASC_KEY_P8" > "$KEY_FILE"
+          else
+            echo "$ASC_KEY_P8" | tr -d ' \n\r' | base64 --decode > "$KEY_FILE"
+          fi
+          chmod 600 "$KEY_FILE"
+
+      - name: XcodeGen-Projekt für Automatic Cloud Signing konfigurieren
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+          MARKETING_VER: ${{ inputs.marketing_version || '1.0.0' }}
+        run: |
+          BUILD_NUM="$(date -u +%Y%m%d%H%M)"
+          echo "Verwende Version ${MARKETING_VER} (Build ${BUILD_NUM})"
+          cat > project.yml <<EOF
+          name: i3Cockpit
+          options:
+            bundleIdPrefix: app.i3cockpit
+            deploymentTarget:
+              iOS: "17.0"
+            developmentLanguage: de
+            xcodeVersion: "16.0"
+
+          settings:
+            base:
+              SWIFT_VERSION: "5.0"
+              MARKETING_VERSION: "${MARKETING_VER}"
+              CURRENT_PROJECT_VERSION: "${BUILD_NUM}"
+              TARGETED_DEVICE_FAMILY: "1,2"
+
+          targets:
+            i3Cockpit:
+              type: application
+              platform: iOS
+              deploymentTarget: "17.0"
+              sources:
+                - path: i3Cockpit
+                  excludes:
+                    - Info.plist
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: "${APP_BUNDLE_ID}"
+                  DEVELOPMENT_TEAM: "${APPLE_TEAM_ID}"
+                  CODE_SIGN_STYLE: Automatic
+                  INFOPLIST_FILE: i3Cockpit/Info.plist
+                  GENERATE_INFOPLIST_FILE: NO
+                  SUPPORTS_MACCATALYST: NO
+                  ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+                  ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+              scheme:
+                testTargets: []
+          EOF
+
+          if ! command -v xcodegen &> /dev/null; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+
+      - name: iOS Archive erstellen (Automatic Signing via App Store Connect API)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          KEY_FILE="$RUNNER_TEMP/asc_keys/AuthKey_${ASC_KEY_ID}.p8"
+          xcodebuild archive \
+            -project i3Cockpit.xcodeproj \
+            -scheme i3Cockpit \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/i3Cockpit.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_FILE" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Signieren & direkt zu TestFlight (App Store Connect) hochladen
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          KEY_FILE="$RUNNER_TEMP/asc_keys/AuthKey_${ASC_KEY_ID}.p8"
+          EXPORT_PLIST="$RUNNER_TEMP/ExportOptions.plist"
+
+          cat > "$EXPORT_PLIST" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>method</key>
+              <string>app-store-connect</string>
+              <key>destination</key>
+              <string>upload</string>
+              <key>signingStyle</key>
+              <string>automatic</string>
+              <key>teamID</key>
+              <string>${APPLE_TEAM_ID}</string>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/i3Cockpit.xcarchive" \
+            -exportOptionsPlist "$EXPORT_PLIST" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_FILE" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Temporäre Schlüsseldateien sicher entfernen
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/asc_keys"
+          rm -f "$RUNNER_TEMP/testflight-signing.keychain-db"

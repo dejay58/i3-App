@@ -60,6 +60,23 @@ Da die `.ipa` ohne Apple-Entwicklerkonto (99 €/Jahr) gebaut wird, signierst du
 
 ---
 
+## Alternative: Direkt über Apple TestFlight installieren (komplett ohne Mac & ohne PC!)
+
+Wenn du ein **Apple Developer Program Konto (99 €/Jahr)** besitzt, brauchst du weder Mac noch Windows-PC: Der Workflow `.github/workflows/testflight.yml` signiert die App vollautomatisch über Apples Cloud-Signierung und lädt sie direkt in dein **TestFlight** hoch!
+
+1. **Bundle-ID registrieren:** Öffne [developer.apple.com/account/resources/identifiers/list](https://developer.apple.com/account/resources/identifiers/list) → **+** → **App IDs** → **App** → wähle eine eindeutige **Bundle ID** (z. B. `at.dejay58.i3cockpit`) → **Register**. Notiere dir oben rechts auch deine 10-stellige **Team ID**.
+2. **App in App Store Connect anlegen:** Öffne [appstoreconnect.apple.com/apps](https://appstoreconnect.apple.com/apps) → **+** → **Neue App** → iOS, Name z. B. `i3 Cockpit`, wähle deine eben erstellte Bundle-ID aus.
+3. **API-Schlüssel erzeugen:** Öffne in App Store Connect **Benutzer und Zugriffe → Integrationen → App Store Connect API → Team-Schlüssel** → **+** → Rolle **Admin** *(wichtig für Apples automatische Cloud-Signierung ohne Mac!)* → lade die Datei **`AuthKey_XXXXXX.p8`** herunter und notiere dir **Schlüssel-ID (Key ID)** sowie oben auf der Seite die **Issuer-ID**.
+4. **5 GitHub Secrets eintragen:** Öffne in deinem Repo **[Settings → Secrets and variables → Actions](https://github.com/dejay58/i3-App/settings/secrets/actions)** → **New repository secret** und lege diese 5 Secrets an:
+   - `APPLE_TEAM_ID` → deine 10-stellige Apple Team-ID
+   - `APP_BUNDLE_ID` → deine gewählte Bundle-ID (z. B. `at.dejay58.i3cockpit`)
+   - `ASC_KEY_ID` → die Key-ID deines API-Schlüssels
+   - `ASC_ISSUER_ID` → die Issuer-ID aus App Store Connect
+   - `ASC_KEY_P8` → den kompletten Textinhalt der heruntergeladenen `.p8`-Datei (inkl. `-----BEGIN PRIVATE KEY-----` bis `-----END PRIVATE KEY-----`)
+5. **Upload starten:** Gehe in GitHub auf **[Actions → Upload to TestFlight](https://github.com/dejay58/i3-App/actions/workflows/testflight.yml)** → **Run workflow**. Nach ca. 3–5 Minuten Verarbeitung taucht die App direkt in der **TestFlight-App** auf deinem iPhone auf!
+
+---
+
 ### Schritt 3: Kostenlose BMW CarData Client-ID verbinden
 
 1. Logge dich am PC oder Smartphone im Browser ins MyBMW-Portal ein:  
