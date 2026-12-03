@@ -51,4 +51,23 @@ expect(VehicleRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-61), last
 expect(!VehicleRefreshPolicy.isDue(lastAttempt: nil, lastSuccess: nil, now: now, remainingQuota: 3, onActivation: true), "Reserve protects daily quota")
 expect(AppRuntimeLog.redact("Bearer abc123").contains("[redacted]"), "Log redacts bearer credentials")
 
+
+
+let point = GeoCoordinate(latitude: 48.0200, longitude: 16.7700)
+expect(point.isValid, "Valid BMW coordinate")
+expect(!GeoCoordinate(latitude: 0, longitude: 0).isValid, "Placeholder coordinate rejected")
+expect(GeoCoordinate.parseLegacy("48.020000, 16.770000 (BMW-Position beim Abruf)") == point, "Legacy trip coordinate migration")
+expect(GeoCoordinate.parseLegacy("Bruck an der Leitha") == nil, "Place names not misread as coordinates")
+expect(RememberedChargingTariff.effectiveRate(cost: ChargingCost(mode: .total, amount: 10), energyKWh: 20) == 0.5, "Total cost converted to effective per-kWh rate")
+expect(RememberedChargingTariff.effectiveRate(cost: ChargingCost(mode: .total, amount: 0), energyKWh: 0) == 0, "Free charging rate remembered")
+expect(RememberedChargingTariff.effectiveRate(cost: ChargingCost(mode: .total, amount: 10), energyKWh: 0) == nil, "No divide by zero for missing charging energy")
+var locationSession = DemoDataFactory.makeChargingHistory()[0]
+locationSession.chargingCoordinate = point
+let memory = RememberedChargingTariff(id: UUID(), label: "Testpunkt", coordinate: point, address: nil, provider: locationSession.providerName,
+    isDC: locationSession.isDCFastCharge, ratePerKWh: 0.3, updatedAt: Date(), derivedFromTotal: false)
+expect(memory.matches(locationSession), "Same charging location matches")
+locationSession.chargingCoordinate = GeoCoordinate(latitude: 48.03, longitude: 16.77)
+expect(!memory.matches(locationSession), "Different charging location rejected")
+locationSession.chargingCoordinate = nil
+expect(!memory.matches(locationSession), "No match based only on municipality or generic title")
 print("ALL MODEL CHECKS PASSED")

@@ -3,21 +3,20 @@ import SwiftUI
 struct ChargingCostEditor: View {
     @EnvironmentObject private var store: VehicleStore
     let session: ChargingSessionItem
+    @State private var rememberLocation = true
     @State private var useEstimate = true
     @State private var mode: ChargingCostMode = .perKWh
     @State private var amountText = ""
 
     init(session: ChargingSessionItem) {
         self.session = session
+        _rememberLocation = State(initialValue: session.costOverride?.rememberForLocation ?? true)
         _useEstimate = State(initialValue: session.costOverride?.isEstimate ?? true)
         _mode = State(initialValue: session.costOverride?.mode ?? .perKWh)
         _amountText = State(initialValue: session.costOverride.map { String(format: "%.4f", $0.amount) } ?? "")
     }
 
-    private var estimatedRate: Double {
-        if let cost = session.costOverride, cost.isEstimate, cost.mode == .perKWh { return cost.amount }
-        return session.isDCFastCharge ? store.settings.dcPricePerKWh : store.settings.acPricePerKWh
-    }
+    private var estimatedRate: Double { store.estimatedCost(for: session).amount }
 
     private var amount: Double? {
         let text = amountText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -42,7 +41,7 @@ struct ChargingCostEditor: View {
                     .pickerStyle(.segmented)
                     if useEstimate {
                         LabeledContent("BMW-Ladeenergie", value: String(format: "%.2f kWh", session.gridEnergyKWh))
-                        LabeledContent("Hinterlegter Tarif", value: String(format: "%.4f €/kWh", estimatedRate))
+                        LabeledContent(store.estimatedCost(for: session).locationTariffID != nil ? "Gemerkter Standorttarif" : "Hinterlegter Tarif", value: String(format: "%.4f €/kWh", estimatedRate))
                         LabeledContent("Errechnete Kosten", value: String(format: "%.2f €", session.gridEnergyKWh * estimatedRate))
                         Text("Ladeenergie × Tarif. Keine von BMW gelieferte Rechnung; Gebühren sind nicht enthalten. AC/DC-Zuordnung bitte prüfen.")
                             .font(.caption).foregroundStyle(.secondary)
@@ -74,6 +73,16 @@ struct ChargingCostEditor: View {
                     Button("Kostenlos (0 €)") {
                         amountText = "0"
                     }
+                    if store.canRememberTariff(for: session) {
+                        Toggle("Tarif für diesen Standort merken", isOn: $rememberLocation)
+                        if mode == .total {
+                            Text("Gesamtbetrag ÷ geladene kWh wird als Standortpreis gespeichert. Enthaltene Pauschalen/Gebühren fließen dabei in den effektiven Preis ein.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Text("Kein eindeutiger BMW-Ladeort vorhanden. Diese Kosten werden nur für den einzelnen Ladevorgang gespeichert.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     }
                 }
                 Section {
@@ -93,10 +102,10 @@ struct ChargingCostEditor: View {
                     Button("Speichern") {
                         if useEstimate {
                             store.finishCostEditing(session: session,
-                                cost: ChargingCost(mode: .perKWh, amount: estimatedRate, isEstimate: true))
+                                cost: store.estimatedCost(for: session), rememberLocation: false)
                         } else if let amount {
                             store.finishCostEditing(session: session,
-                                cost: ChargingCost(mode: mode, amount: amount, isEstimate: false))
+                                cost: ChargingCost(mode: mode, amount: amount, isEstimate: false), rememberLocation: rememberLocation)
                         }
                     }
                     .disabled(!useEstimate && (amount == nil || (mode == .perKWh && session.gridEnergyKWh <= 0)))

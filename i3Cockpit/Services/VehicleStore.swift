@@ -38,6 +38,8 @@ final class VehicleStore: ObservableObject {
     @Published var availableVehicles: [VehicleMappingDto] = []
     @Published var isLoadingVehicles = false
 
+    @Published var locationTariffs: [RememberedChargingTariff] = []
+    @Published var isResolvingTripPlaces = false
     @Published var runtimeEvents: [AppRuntimeEvent] = []
     @Published var lastRefreshAttempt: Date?
     @Published var diagnostics = VehicleDiagnostics()
@@ -100,6 +102,7 @@ final class VehicleStore: ObservableObject {
         if let basic = cachedBasicData {
             autoSelectI3VariantIfNeeded(from: basic)
         }
+        loadLocationTariffs()
         runtimeEvents = AppRuntimeLog.load()
         client.onRuntimeEvent = { [weak self] message in self?.logRuntime("API", message) }
         client.canMakeQuotaCall = { [weak self] in (self?.remainingDailyQuota ?? 0) > 0 }
@@ -514,7 +517,7 @@ final class VehicleStore: ObservableObject {
                     locationTitle = isDC ? "DC-Schnellladung" : "AC-Ladevorgang"
                 }
 
-                return ChargingSessionItem(
+                var session = ChargingSessionItem(
                     id: "\(dto.startTime ?? Int64(index))-\(dto.displayedSoc ?? 0)",
                     startDate: startDate,
                     endDate: endDate,
@@ -529,6 +532,15 @@ final class VehicleStore: ObservableObject {
                     mileageKm: dto.mileage,
                     preconditioningUsed: dto.isPreconditioningActivated ?? false
                 )
+                if let latitude = dto.chargingLocation?.mapMatchedLatitude,
+                   let longitude = dto.chargingLocation?.mapMatchedLongitude {
+                    let coordinate = GeoCoordinate(latitude: latitude, longitude: longitude)
+                    if coordinate.isValid { session.chargingCoordinate = coordinate }
+                }
+                if let street = dto.chargingLocation?.streetAddress?.trimmingCharacters(in: .whitespacesAndNewlines), !street.isEmpty {
+                    session.chargingAddress = [street, dto.chargingLocation?.municipality].compactMap { $0 }.joined(separator: ", ")
+                }
+                return session
             }.sorted(by: { $0.startDate > $1.startDate })
 
             guard cachedVIN == vin else { return }
@@ -558,13 +570,18 @@ final class VehicleStore: ObservableObject {
         var seen = Set(storedSeen ?? chargingSessions.map { $0.costKey })
         let hasBaseline = storedSeen != nil || !chargingSessions.isEmpty
         var pending = Set(defaults.stringArray(forKey: pendingKey) ?? [])
+        // Vorhandene manuelle Einträge nachträglich mit dem präziseren BMW-Standort verbinden.
+        for session in sessions.sorted(by: { $0.startDate > $1.startDate }) {
+            if let cost = records[session.costKey], !cost.isEstimate, cost.rememberForLocation != false,
+               rememberedTariff(for: session) == nil, !forgottenTariffMatches(session) {
+                rememberTariff(for: session, cost: cost)
+            }
+        }
         for session in sessions where session.endDate > session.startDate && session.endDate <= Date() {
             if !seen.contains(session.costKey) && hasBaseline { pending.insert(session.costKey) }
             seen.insert(session.costKey)
             if records[session.costKey] == nil {
-                records[session.costKey] = ChargingCost(mode: .perKWh,
-                    amount: session.isDCFastCharge ? settings.dcPricePerKWh : settings.acPricePerKWh,
-                    isEstimate: true)
+                records[session.costKey] = estimatedCost(for: session)
             }
         }
         defaults.set(Array(seen), forKey: seenKey)
@@ -584,16 +601,19 @@ final class VehicleStore: ObservableObject {
         costSessionToEdit = costPromptQueue.removeFirst()
     }
 
-    func finishCostEditing(session: ChargingSessionItem, cost: ChargingCost?) {
+    func finishCostEditing(session: ChargingSessionItem, cost: ChargingCost?, rememberLocation: Bool = true) {
         guard let vin = cachedVIN else { costSessionToEdit = nil; return }
         if let cost, cost.amount.isFinite, cost.amount >= 0 {
             var records = costRecords(vin: vin)
-            records[session.costKey] = cost
+            var savedCost = cost
+            savedCost.rememberForLocation = rememberLocation
+            records[session.costKey] = savedCost
+            if !cost.isEstimate && rememberLocation { rememberTariff(for: session, cost: cost) }
             if let data = try? JSONEncoder().encode(records) {
                 UserDefaults.standard.set(data, forKey: "i3cockpit.costs.\(vin)")
             }
             if let index = chargingSessions.firstIndex(where: { $0.costKey == session.costKey }) {
-                chargingSessions[index].costOverride = cost
+                chargingSessions[index].costOverride = savedCost
             }
             persistSnapshotAndLists()
         }
@@ -813,10 +833,13 @@ final class VehicleStore: ObservableObject {
         newTrip.originalEndOdometerKm = currOdo
         newTrip.startPlace = Self.coordinateLabel(latitude: previous.latitude, longitude: previous.longitude)
         newTrip.destination = Self.coordinateLabel(latitude: current.latitude, longitude: current.longitude)
+        newTrip.startCoordinate = GeoCoordinate.parseLegacy(newTrip.startPlace)
+        newTrip.endCoordinate = GeoCoordinate.parseLegacy(newTrip.destination)
         newTrip.boundsConfirmed = false
         trips.insert(newTrip, at: 0)
         logRuntime("Fahrtenbuch", "Neuer Abschnitt \(newTrip.id): \(distance) km, Zuordnung offen")
         TripNotificationService.shared.notify(trip: newTrip, vin: current.vin)
+        Task { [weak self] in await self?.resolveTripPlaces(limit: 4) }
     }
 
     private static func parseTyreSummary(_ dto: SmartMaintenanceTyreDiagnosisDto) -> (summary: String?, isOK: Bool) {

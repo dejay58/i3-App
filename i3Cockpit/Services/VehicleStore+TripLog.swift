@@ -51,6 +51,8 @@ extension VehicleStore {
         }
         let original = trips[index]
         var saved = updated
+        saved.startCoordinate = updated.startCoordinate ?? original.resolvedStartCoordinate
+        saved.endCoordinate = updated.endCoordinate ?? original.resolvedEndCoordinate
         saved.originalStartOdometerKm = original.originalStartOdometerKm ?? original.startOdometerKm
         saved.originalEndOdometerKm = original.originalEndOdometerKm ?? original.endOdometerKm
         saved.originalBeganAt = original.originalBeganAt ?? original.beganAt

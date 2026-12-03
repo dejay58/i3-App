@@ -15,6 +15,7 @@ struct SetupAndSettingsView: View {
                 vehicleAndTariffSection
                 Section("Weitere Bereiche") {
                     NavigationLink("Akku, 12-V-Status & Verbrauch") { TripsAndBatteryView() }
+                    NavigationLink("Gemerkte Ladetarife pro Standort") { RememberedTariffsView() }
                     NavigationLink("Fahrtenbuch-Hinweise & Mitteilungen") { TripLogSettingsView() }
                 }
                 diagnosticsSection

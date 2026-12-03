@@ -110,6 +110,8 @@ struct ChargingCost: Codable, Equatable {
     var mode: ChargingCostMode
     var amount: Double
     var isEstimate: Bool = false
+    var locationTariffID: UUID? = nil
+    var rememberForLocation: Bool? = nil
 }
 
 struct ChargingSessionItem: Codable, Identifiable, Equatable {
@@ -127,6 +129,8 @@ struct ChargingSessionItem: Codable, Identifiable, Equatable {
     let mileageKm: Int?
     let preconditioningUsed: Bool
 
+    var chargingCoordinate: GeoCoordinate? = nil
+    var chargingAddress: String? = nil
     var costOverride: ChargingCost? = nil
     var costKey: String { String(Int64(startDate.timeIntervalSince1970)) }
 
@@ -178,6 +182,13 @@ struct RecordedTrip: Codable, Identifiable, Equatable {
     var originalBeganAt: Date? = nil
     var originalEndedAt: Date? = nil
     var changeHistory: [String]? = nil
+    var startCoordinate: GeoCoordinate? = nil
+    var endCoordinate: GeoCoordinate? = nil
+    var startPlaceIsManual: Bool? = nil
+    var endPlaceIsManual: Bool? = nil
+
+    var resolvedStartCoordinate: GeoCoordinate? { startCoordinate ?? GeoCoordinate.parseLegacy(startPlace) }
+    var resolvedEndCoordinate: GeoCoordinate? { endCoordinate ?? GeoCoordinate.parseLegacy(destination) }
 
     var category: TripClassification { classification ?? .unclassified }
     var startTime: Date { beganAt ?? timestamp }

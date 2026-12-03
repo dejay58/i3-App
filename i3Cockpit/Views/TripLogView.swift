@@ -64,6 +64,7 @@ struct TripLogView: View {
                                 } label: {
                                     TripGroupRow(group: group)
                                 }
+                                TripPlacesMapLink(group: group)
                                 if !selecting {
                                     TripClassificationButtons(ids: Set(group.entries.map { $0.id }))
                                 }
@@ -73,6 +74,7 @@ struct TripLogView: View {
                 }
             }
             .navigationTitle("Fahrtenbuch")
+            .task { await store.resolveTripPlaces(limit: 12) }
             .refreshable { await store.refreshVehicleData() }
             .safeAreaInset(edge: .bottom) {
                 if let error = store.errorMessage {
@@ -147,8 +149,6 @@ struct TripGroupRow: View {
                 .font(.caption)
             Text(String(format: "%.1f → %.1f km", group.first.startOdometerKm, group.last.endOdometerKm))
                 .font(.caption.monospaced())
-            Text("\(group.first.startPlace ?? "Startort fehlt") → \(group.last.destination ?? "Zielort fehlt")")
-                .font(.caption).lineLimit(3)
             if group.entries.count > 1 {
                 Text("\(group.entries.count) Abschnitte · Originale erhalten")
                     .font(.caption2).foregroundStyle(.secondary)
@@ -177,7 +177,11 @@ struct TripGroupDetailView: View {
             }
             Section("Einzelabschnitte bearbeiten") {
                 ForEach(entries) { trip in
-                    Button { editingTrip = trip } label: { TripGroupRow(group: TripLogGroup(entries: [trip])) }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button { editingTrip = trip } label: { TripGroupRow(group: TripLogGroup(entries: [trip])) }
+                            .buttonStyle(.borderless)
+                        TripPlacesMapLink(group: TripLogGroup(entries: [trip]))
+                    }
                 }
             }
             if entries.count > 1 {
@@ -214,8 +218,8 @@ struct TripEditorView: View {
                     LabeledContent("Kilometerstand Ende") {
                         TextField("km", value: $trip.endOdometerKm, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                     }
-                    TextField("Startort", text: Binding(get: { trip.startPlace ?? "" }, set: { trip.startPlace = $0 }))
-                    TextField("Zielort", text: Binding(get: { trip.destination ?? "" }, set: { trip.destination = $0 }))
+                    TextField("Startort", text: Binding(get: { trip.startPlace ?? "" }, set: { trip.startPlace = $0; trip.startPlaceIsManual = true }))
+                    TextField("Zielort", text: Binding(get: { trip.destination ?? "" }, set: { trip.destination = $0; trip.endPlaceIsManual = true }))
                     TextField("Zweck / Kunde / Notiz", text: Binding(get: { trip.businessPurpose ?? "" }, set: { trip.businessPurpose = $0 }), axis: .vertical)
                     Toggle("Zeiten und Orte manuell geprüft", isOn: Binding(get: { trip.boundsConfirmed ?? false }, set: { trip.boundsConfirmed = $0 }))
                     Text("BMW-Daten belegen nur die Bewegung zwischen Abrufen. Fehlende Zwischenfahrten bitte separat ergänzen. Originalwerte und Bearbeitungshistorie bleiben im JSON-Export erhalten.")

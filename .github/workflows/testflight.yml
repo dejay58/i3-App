@@ -6,7 +6,7 @@ on:
       marketing_version:
         description: "App-Version (z. B. 1.0.0)"
         required: false
-        default: "1.1.1"
+        default: "1.1.2"
 
 concurrency:
   group: testflight-${{ github.ref }}
@@ -43,6 +43,7 @@ jobs:
             i3Cockpit/Models/VehicleSnapshot.swift \
             i3Cockpit/Models/TripGrouping.swift \
             i3Cockpit/Models/AppRuntimeLog.swift \
+            i3Cockpit/Models/LocationMemory.swift \
             i3Cockpit/Models/BMWDiagnosticCatalogue.swift \
             Tests/main.swift -o "$RUNNER_TEMP/model-checks"
           "$RUNNER_TEMP/model-checks"
