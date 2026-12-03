@@ -1,6 +1,10 @@
 name: Upload to TestFlight
+run-name: TestFlight ${{ inputs.marketing_version || '1.1.3' }} · ${{ inputs.runner || 'xcode-27' }} · ${{ github.event_name }}
 
 on:
+  schedule:
+    # 03:00 UTC = 04:00 Europe/Vienna im Winter. GitHub kann den Start verzögern.
+    - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
       marketing_version:
@@ -8,13 +12,18 @@ on:
         required: false
         default: "1.1.3"
       runner:
-        description: "Runner-Pool; Upload bleibt auf SDK 27+ beschränkt"
+        description: "Runner-Pool"
         required: true
         type: choice
         default: xcode-27
         options:
           - xcode-27
           - macos-26-intel
+      allow_older_sdk:
+        description: "Älteres SDK einmalig für manuellen Upload erlauben (Apple-Warnmail möglich)"
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: testflight-${{ github.ref }}-${{ inputs.runner || 'xcode-27' }}
@@ -22,9 +31,46 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  nightly-gate:
+    name: Nächtlichen Wiederholungsbedarf prüfen
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.check.outputs.deploy }}
+    steps:
+      - name: Bereits erfolgreichen SDK-27-Upload dieses Stands erkennen
+        id: check
+        uses: actions/github-script@v7
+        with:
+          script: |
+            if (context.eventName !== 'schedule') {
+              core.setOutput('deploy', 'true');
+              return;
+            }
+            const {owner, repo} = context.repo;
+            const result = await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: 'testflight.yml', status: 'success', per_page: 100
+            });
+            for (const run of result.data.workflow_runs.filter(r => r.head_sha === context.sha)) {
+              const jobs = await github.rest.actions.listJobsForWorkflowRun({owner, repo, run_id: run.id, per_page: 100});
+              const uploaded = jobs.data.jobs.some(j =>
+                j.labels.includes('xcode-27') &&
+                j.steps.some(s => s.name === 'Signieren & direkt zu TestFlight (App Store Connect) hochladen' && s.conclusion === 'success')
+              );
+              if (uploaded) {
+                core.notice('Dieser Stand wurde bereits erfolgreich mit SDK 27+ hochgeladen. Kein weiterer nächtlicher Build.');
+                core.setOutput('deploy', 'false');
+                return;
+              }
+            }
+            core.setOutput('deploy', 'true');
+
   deploy-testflight:
+    needs: nightly-gate
+    if: needs.nightly-gate.outputs.deploy == 'true'
+
     name: Build und SDK-geprüfter Upload (${{ inputs.runner || 'xcode-27' }})
     runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 40
@@ -39,9 +85,15 @@ jobs:
           SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
           echo "iOS SDK: $SDK_VERSION"
           if [ "${SDK_VERSION%%.*}" -lt 27 ]; then
-            echo "SDK_UPLOAD_ALLOWED=false" >> "$GITHUB_ENV"
-            echo "::warning::SDK $SDK_VERSION: Nur Kompilierungsprüfung, kein TestFlight-Upload (verhindert Apples SDK-Warnmail)."
-            echo "### Nur Build-Prüfung: SDK $SDK_VERSION; kein Upload zu Apple." >> "$GITHUB_STEP_SUMMARY"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.allow_older_sdk }}" = "true" ]; then
+              echo "SDK_UPLOAD_ALLOWED=true" >> "$GITHUB_ENV"
+              echo "::warning::Manuell ausdrücklich freigegeben: Upload mit SDK $SDK_VERSION. Die bekannte Apple-SDK-Warnmail ist vorübergehend akzeptiert."
+              echo "### Manueller Upload mit älterem SDK $SDK_VERSION ausdrücklich erlaubt." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "SDK_UPLOAD_ALLOWED=false" >> "$GITHUB_ENV"
+              echo "::warning::SDK $SDK_VERSION: Nur Kompilierungsprüfung, kein TestFlight-Upload."
+              echo "### Nur Build-Prüfung: SDK $SDK_VERSION; kein Upload zu Apple." >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
             echo "SDK_UPLOAD_ALLOWED=true" >> "$GITHUB_ENV"
             echo "### SDK $SDK_VERSION: Upload zu TestFlight erlaubt." >> "$GITHUB_STEP_SUMMARY"
@@ -101,7 +153,7 @@ jobs:
         env:
           SECRET_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           SECRET_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
-          MARKETING_VER: ${{ inputs.marketing_version || '1.0.0' }}
+          MARKETING_VER: ${{ inputs.marketing_version || '1.1.3' }}
         run: |
           APPLE_TEAM_ID="${SECRET_TEAM_ID:-H4JX7W5JSY}"
           APP_BUNDLE_ID="${SECRET_BUNDLE_ID:-at.dejay58.i3cockpit}"
