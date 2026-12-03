@@ -3,13 +3,20 @@ import SwiftUI
 struct ChargingCostEditor: View {
     @EnvironmentObject private var store: VehicleStore
     let session: ChargingSessionItem
+    @State private var useEstimate = true
     @State private var mode: ChargingCostMode = .perKWh
     @State private var amountText = ""
 
     init(session: ChargingSessionItem) {
         self.session = session
+        _useEstimate = State(initialValue: session.costOverride?.isEstimate ?? true)
         _mode = State(initialValue: session.costOverride?.mode ?? .perKWh)
         _amountText = State(initialValue: session.costOverride.map { String(format: "%.4f", $0.amount) } ?? "")
+    }
+
+    private var estimatedRate: Double {
+        if let cost = session.costOverride, cost.isEstimate, cost.mode == .perKWh { return cost.amount }
+        return session.isDCFastCharge ? store.settings.dcPricePerKWh : store.settings.acPricePerKWh
     }
 
     private var amount: Double? {
@@ -28,6 +35,18 @@ struct ChargingCostEditor: View {
                     Text(String(format: "%.2f kWh", session.gridEnergyKWh))
                 }
                 Section("Was hat diese Ladung gekostet?") {
+                    Picker("Kostenquelle", selection: $useEstimate) {
+                        Text("Schätzung").tag(true)
+                        Text("Selbst eingeben").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                    if useEstimate {
+                        LabeledContent("BMW-Ladeenergie", value: String(format: "%.2f kWh", session.gridEnergyKWh))
+                        LabeledContent("Hinterlegter Tarif", value: String(format: "%.4f €/kWh", estimatedRate))
+                        LabeledContent("Errechnete Kosten", value: String(format: "%.2f €", session.gridEnergyKWh * estimatedRate))
+                        Text("Ladeenergie × Tarif. Keine von BMW gelieferte Rechnung; Gebühren sind nicht enthalten. AC/DC-Zuordnung bitte prüfen.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
                     Picker("Abrechnung", selection: $mode) {
                         ForEach(ChargingCostMode.allCases) { option in
                             Text(option.title).tag(option)
@@ -55,6 +74,7 @@ struct ChargingCostEditor: View {
                     Button("Kostenlos (0 €)") {
                         amountText = "0"
                     }
+                    }
                 }
                 Section {
                     Text("Gesamtbetrag: Trage hier bei Bedarf auch Start-, Zeit- oder Blockiergebühren mit ein. Deine Eingabe bleibt bei BMW-Aktualisierungen erhalten.")
@@ -71,11 +91,15 @@ struct ChargingCostEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Speichern") {
-                        guard let amount else { return }
-                        store.finishCostEditing(session: session,
-                            cost: ChargingCost(mode: mode, amount: amount, isEstimate: false))
+                        if useEstimate {
+                            store.finishCostEditing(session: session,
+                                cost: ChargingCost(mode: .perKWh, amount: estimatedRate, isEstimate: true))
+                        } else if let amount {
+                            store.finishCostEditing(session: session,
+                                cost: ChargingCost(mode: mode, amount: amount, isEstimate: false))
+                        }
                     }
-                    .disabled(amount == nil || (mode == .perKWh && session.gridEnergyKWh <= 0))
+                    .disabled(!useEstimate && (amount == nil || (mode == .perKWh && session.gridEnergyKWh <= 0)))
                 }
             }
             .onAppear {

@@ -11,12 +11,19 @@ struct i3CockpitApp: App {
                 .environmentObject(store)
                 .preferredColorScheme(store.settings.forceDarkAppearance ? .dark : nil)
                 .onChange(of: scenePhase) { _, newPhase in
+                    if newPhase == .background {
+                        TripNotificationService.shared.scheduleRefresh()
+                    }
                     if newPhase == .active {
                         Task {
                             await autoRefreshIfStale()
                         }
                     }
                 }
+        }
+        .backgroundTask(.appRefresh("at.dejay58.i3cockpit.tripRefresh")) {
+            await store.refreshForBackground()
+            await TripNotificationService.shared.scheduleRefresh()
         }
     }
 

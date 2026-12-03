@@ -6,28 +6,44 @@ on:
       marketing_version:
         description: "App-Version (z. B. 1.0.0)"
         required: false
-        default: "1.0.2"
-      runner:
-        description: "Runner-Pool: ARM oder Intel (separat parallel startbar)"
-        type: choice
-        required: true
-        default: "macos-26-intel"
-        options:
-          - macos-26-intel
-          - macos-latest
+        default: "1.1.0"
+
+concurrency:
+  group: testflight-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   deploy-testflight:
-    name: TestFlight (${{ inputs.runner || 'macos-26-intel' }})
-    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    name: TestFlight (Xcode 27 / iOS 27 SDK)
+    runs-on: xcode-27
     timeout-minutes: 40
 
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v4
+
+      - name: Xcode 27 und iOS SDK prüfen
+        run: |
+          xcodebuild -version
+          SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iOS SDK: $SDK_VERSION"
+          if [ "${SDK_VERSION%%.*}" -lt 27 ]; then
+            echo "::error::iOS SDK 27 oder neuer erforderlich. Kein Upload mit älterem SDK."
+            exit 1
+          fi
+
+      - name: Fahrtenbuch- und Kostenregeln testen
+        run: |
+          swiftc -swift-version 5 \
+            i3Cockpit/Models/CarDataDTOs.swift \
+            i3Cockpit/Models/I3Profile.swift \
+            i3Cockpit/Models/VehicleSnapshot.swift \
+            i3Cockpit/Models/TripGrouping.swift \
+            Tests/main.swift -o "$RUNNER_TEMP/model-checks"
+          "$RUNNER_TEMP/model-checks"
 
       - name: Prüfen ob ASC_KEY_P8 Secret hinterlegt ist
         env:
@@ -83,7 +99,7 @@ jobs:
             deploymentTarget:
               iOS: "17.0"
             developmentLanguage: de
-            xcodeVersion: "16.0"
+            xcodeVersion: "27.0"
 
           settings:
             base:

@@ -196,7 +196,7 @@ struct ChargingHistoryView: View {
                     Button {
                         store.costSessionToEdit = item
                     } label: {
-                        Label(item.costOverride?.isEstimate == false ? "Kosten ändern" : "Kosten eintragen (bisher geschätzt)",
+                        Label(item.costOverride?.isEstimate == false ? "Kosten ändern" : "Schätzung prüfen / Kosten ändern",
                               systemImage: "pencil.circle")
                             .font(.caption)
                     }

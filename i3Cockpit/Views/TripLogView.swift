@@ -1,0 +1,234 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct TripLogDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.commaSeparatedText, .json] }
+    var data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
+struct TripLogView: View {
+    @EnvironmentObject private var store: VehicleStore
+    @State private var filter: TripClassification? = nil
+    @State private var selecting = false
+    @State private var selected = Set<UUID>()
+    @State private var message: String?
+    @State private var editingTrip: RecordedTrip?
+    @State private var showExport = false
+    @State private var exportType = UTType.commaSeparatedText
+    @State private var document = TripLogDocument(data: Data())
+
+    private var canEdit: Bool { store.cachedVIN != nil && store.snapshot?.isDemoData != true }
+    private var groups: [TripLogGroup] { store.tripLogGroups.filter { filter == nil || $0.category == filter } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("BMW-basiertes Fahrtenbuch · \(store.unclassifiedTripsCount) offen")
+                        .font(.headline)
+                    Text("Einträge sind Bewegungsabschnitte zwischen BMW-Abrufen, keine garantierte Erfassung jeder Fahrt. Zeiten und BMW-Positionen sind Grenzen des Beobachtungsintervalls. Fehlende Fahrten/Orte bitte ergänzen. Kein als finanzamtkonform zertifiziertes Fahrtenbuch.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("Mitteilungen für neue Fahrten erlauben") {
+                        Task { message = await TripNotificationService.shared.requestPermission() }
+                    }
+                    Text("Lokale Mitteilung bei Erkennung nach einem Abruf. Hintergrundabrufe werden von iOS gesteuert und können ausfallen; kein garantierter Echtzeit-Push.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Picker("Anzeigen", selection: $filter) {
+                        Text("Alle").tag(Optional<TripClassification>.none)
+                        ForEach(TripClassification.allCases) { category in
+                            Text(category.title).tag(Optional(category))
+                        }
+                    }
+                    NavigationLink("Akku, 12-V-Status & Verbrauch") { TripsAndBatteryView() }
+                }
+                if selecting {
+                    Section("Zusammenfassen") {
+                        Text("Gleiche Zuordnung und direkt aufeinanderfolgende Einträge auswählen. Originale bleiben erhalten. Geschäftliches wird nie automatisch gruppiert.")
+                            .font(.caption)
+                        Button("\(selected.count) Einzelabschnitte zusammenfassen") {
+                            if let error = store.mergeTripEntries(ids: selected) { message = error }
+                            else { selecting = false; selected = [] }
+                        }.disabled(selected.count < 2 || !canEdit)
+                    }
+                }
+                Section("Fahrten / Tagesgruppen") {
+                    if groups.isEmpty { Text("Noch keine passenden Fahrten vorhanden.").foregroundStyle(.secondary) }
+                    ForEach(groups) { group in
+                        HStack(alignment: .top) {
+                            if selecting {
+                                let ids = Set(group.entries.map { $0.id })
+                                Button {
+                                    if ids.isSubset(of: selected) { selected.subtract(ids) } else { selected.formUnion(ids) }
+                                } label: {
+                                    Image(systemName: ids.isSubset(of: selected) ? "checkmark.circle.fill" : "circle")
+                                }.buttonStyle(.borderless)
+                            }
+                            NavigationLink {
+                                TripGroupDetailView(ids: Set(group.entries.map { $0.id }))
+                            } label: {
+                                TripGroupRow(group: group)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Fahrtenbuch")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(selecting ? "Fertig" : "Auswählen") { selecting.toggle(); selected = [] }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Fahrt manuell ergänzen") { editingTrip = manualDraft() }.disabled(!canEdit)
+                        Button("CSV – Tagesgruppen / Zusammenfassungen") { prepareExport(grouped: true) }
+                        Button("CSV – alle Einzelabschnitte") { prepareExport(grouped: false) }
+                        Button("JSON – Originale und Änderungshistorie") { prepareJSON() }
+                    } label: { Image(systemName: "square.and.arrow.up") }
+                }
+            }
+            .sheet(item: $editingTrip) { trip in TripEditorView(trip: trip) }
+            .alert("Fahrtenbuch", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(message ?? "") }
+            .fileExporter(isPresented: $showExport, document: document, contentType: exportType,
+                          defaultFilename: "i3-Fahrtenbuch-\(store.cachedVIN.map { String($0.suffix(7)) } ?? "Export")") { result in
+                if case .failure(let error) = result { message = error.localizedDescription }
+            }
+        }
+    }
+
+    private func manualDraft() -> RecordedTrip {
+        var draft = RecordedTrip(id: UUID(), timestamp: Date(), startOdometerKm: store.snapshot?.odometerKm ?? 0,
+            endOdometerKm: store.snapshot?.odometerKm ?? 0, distanceKm: 0, startSocPercent: 0, endSocPercent: 0,
+            estimatedEnergyUsedKWh: 0, consumptionKWhPer100Km: 0)
+        draft.beganAt = Date(); draft.endedAt = Date()
+        return draft
+    }
+    private func prepareExport(grouped: Bool) {
+        document = TripLogDocument(data: Data(store.tripCSV(grouped: grouped).utf8))
+        exportType = .commaSeparatedText; showExport = true
+    }
+    private func prepareJSON() {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; encoder.dateEncodingStrategy = .iso8601
+        let payload = TripLogArchive(vin: store.cachedVIN, exportedAt: Date(), trips: store.trips)
+        do { document = TripLogDocument(data: try encoder.encode(payload)); exportType = .json; showExport = true }
+        catch { message = error.localizedDescription }
+    }
+}
+
+struct TripLogArchive: Codable {
+    let vin: String?
+    let exportedAt: Date
+    let trips: [RecordedTrip]
+}
+
+struct TripGroupRow: View {
+    let group: TripLogGroup
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(group.category.title).font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(String(format: "%.1f km", group.distanceKm)).monospacedDigit()
+            }
+            Text("\(group.first.startTime.formatted(date: .abbreviated, time: .shortened)) → \(group.last.endTime.formatted(date: .abbreviated, time: .shortened))")
+                .font(.caption)
+            Text(String(format: "%.1f → %.1f km", group.first.startOdometerKm, group.last.endOdometerKm))
+                .font(.caption.monospaced())
+            Text("\(group.first.startPlace ?? "Startort fehlt") → \(group.last.destination ?? "Zielort fehlt")")
+                .font(.caption).lineLimit(3)
+            if group.entries.count > 1 {
+                Text("\(group.entries.count) Abschnitte · Originale erhalten")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            if group.entries.contains(where: { $0.boundsConfirmed != true }) {
+                Text("BMW-Abrufintervall – Angaben prüfen").font(.caption2).foregroundStyle(.orange)
+            }
+        }.padding(.vertical, 5)
+    }
+}
+
+struct TripGroupDetailView: View {
+    @EnvironmentObject private var store: VehicleStore
+    let ids: Set<UUID>
+    @State private var editingTrip: RecordedTrip?
+    private var entries: [RecordedTrip] { store.trips.filter { ids.contains($0.id) }.sorted { $0.startTime < $1.startTime } }
+    var body: some View {
+        List {
+            Section("Zuordnung für ausgewählte Abschnitte") {
+                ForEach(TripClassification.allCases) { category in
+                    Button(category.title) {
+                        guard let vin = store.cachedVIN else { return }
+                        for trip in entries { store.classifyTrip(id: trip.id, vin: vin, category: category) }
+                    }
+                }
+            }
+            Section("Einzelabschnitte bearbeiten") {
+                ForEach(entries) { trip in
+                    Button { editingTrip = trip } label: { TripGroupRow(group: TripLogGroup(entries: [trip])) }
+                }
+            }
+            if entries.count > 1 {
+                Button("Zusammenfassung auflösen") { store.splitTripGroup(ids: ids) }
+            }
+        }
+        .navigationTitle("Fahrtdetails")
+        .sheet(item: $editingTrip) { trip in TripEditorView(trip: trip) }
+    }
+}
+
+struct TripEditorView: View {
+    @EnvironmentObject private var store: VehicleStore
+    @Environment(\.dismiss) private var dismiss
+    @State var trip: RecordedTrip
+    private var valid: Bool {
+        trip.startOdometerKm.isFinite && trip.endOdometerKm.isFinite && trip.startOdometerKm >= 0
+            && trip.endOdometerKm > trip.startOdometerKm && trip.endTime >= trip.startTime
+            && !(trip.startPlace ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+            && !(trip.destination ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Fahrt") {
+                    Picker("Zuordnung", selection: Binding(get: { trip.category }, set: { trip.classification = $0 })) {
+                        ForEach(TripClassification.allCases) { Text($0.title).tag($0) }
+                    }
+                    DatePicker("Von", selection: Binding(get: { trip.startTime }, set: { trip.beganAt = $0 }))
+                    DatePicker("Bis", selection: Binding(get: { trip.endTime }, set: { trip.endedAt = $0 }))
+                    LabeledContent("Kilometerstand Start") {
+                        TextField("km", value: $trip.startOdometerKm, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                    }
+                    LabeledContent("Kilometerstand Ende") {
+                        TextField("km", value: $trip.endOdometerKm, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                    }
+                    TextField("Startort", text: Binding(get: { trip.startPlace ?? "" }, set: { trip.startPlace = $0 }))
+                    TextField("Zielort", text: Binding(get: { trip.destination ?? "" }, set: { trip.destination = $0 }))
+                    TextField("Zweck / Kunde / Notiz", text: Binding(get: { trip.businessPurpose ?? "" }, set: { trip.businessPurpose = $0 }), axis: .vertical)
+                    Toggle("Zeiten und Orte manuell geprüft", isOn: Binding(get: { trip.boundsConfirmed ?? false }, set: { trip.boundsConfirmed = $0 }))
+                    Text("BMW-Daten belegen nur die Bewegung zwischen Abrufen. Fehlende Zwischenfahrten bitte separat ergänzen. Originalwerte und Bearbeitungshistorie bleiben im JSON-Export erhalten.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if !valid { Text("Start-/Zielort, gültige Zeitspanne und steigende Kilometerstände erforderlich.").font(.caption).foregroundStyle(.orange) }
+                }
+                if let changes = trip.changeHistory, !changes.isEmpty {
+                    Section("Änderungshistorie") {
+                        ForEach(Array(changes.enumerated()), id: \.offset) { item in Text(item.element).font(.caption) }
+                    }
+                }
+            }
+            .navigationTitle("Fahrt bearbeiten")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Speichern") {
+                        trip.distanceKm = trip.endOdometerKm - trip.startOdometerKm
+                        store.saveTrip(trip); dismiss()
+                    }.disabled(!valid)
+                }
+            }
+        }
+    }
+}

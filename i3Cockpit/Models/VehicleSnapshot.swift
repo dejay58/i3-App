@@ -141,16 +141,47 @@ struct ChargingSessionItem: Codable, Identifiable, Equatable {
 
 // MARK: - Automatisch erkannte Fahrten (aus Kilometerstand- & SoC-Differenzen)
 
+enum TripClassification: String, Codable, CaseIterable, Identifiable {
+    case unclassified, personal, dronePix, pruefen
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .unclassified: return "Noch zuordnen"
+        case .personal: return "Privat"
+        case .dronePix: return "Geschäftlich · DronePix"
+        case .pruefen: return "Geschäftlich · Prüfen"
+        }
+    }
+}
+
 struct RecordedTrip: Codable, Identifiable, Equatable {
     let id: UUID
     let timestamp: Date
-    let startOdometerKm: Double
-    let endOdometerKm: Double
-    let distanceKm: Double
+    var startOdometerKm: Double
+    var endOdometerKm: Double
+    var distanceKm: Double
     let startSocPercent: Double
     let endSocPercent: Double
     let estimatedEnergyUsedKWh: Double
     let consumptionKWhPer100Km: Double
+    var beganAt: Date? = nil
+    var endedAt: Date? = nil
+    var startPlace: String? = nil
+    var destination: String? = nil
+    var classification: TripClassification? = nil
+    var businessPurpose: String? = nil
+    var manualGroupID: UUID? = nil
+    var autoGroupingDisabled: Bool? = nil
+    var boundsConfirmed: Bool? = nil
+    var originalStartOdometerKm: Double? = nil
+    var originalEndOdometerKm: Double? = nil
+    var originalBeganAt: Date? = nil
+    var originalEndedAt: Date? = nil
+    var changeHistory: [String]? = nil
+
+    var category: TripClassification { classification ?? .unclassified }
+    var startTime: Date { beganAt ?? timestamp }
+    var endTime: Date { endedAt ?? timestamp }
 }
 
 // MARK: - Tägliches API-Quota-Tracking (BMW Limit: 50 Requests / Tag UTC)

@@ -99,6 +99,9 @@ final class VehicleStore: ObservableObject {
             autoSelectI3VariantIfNeeded(from: basic)
         }
         loadDiagnostics()
+        TripNotificationService.shared.onClassification = { [weak self] id, vin, category in
+            self?.classifyTrip(id: id, vin: vin, category: category)
+        }
         loadCachedVehicleImage()
 
         // Beim ersten Start ohne Account direkt anschauliche i3 Demo-Daten zeigen
@@ -751,7 +754,8 @@ final class VehicleStore: ObservableObject {
     private func detectAndAppendTripIfMoved(previous: VehicleSnapshot, current: VehicleSnapshot) {
         guard let prevOdo = previous.odometerKm,
               let currOdo = current.odometerKm,
-              currOdo - prevOdo >= 1.0 else {
+              previous.vin == current.vin,
+              currOdo - prevOdo >= 0.1 else {
             return
         }
 
@@ -766,7 +770,7 @@ final class VehicleStore: ObservableObject {
         }
         let cons = distance > 0 ? (energyUsed / distance) * 100.0 : settings.effectiveConsumptionKWhPer100Km
 
-        let newTrip = RecordedTrip(
+        var newTrip = RecordedTrip(
             id: UUID(),
             timestamp: current.lastVehicleTimestamp ?? Date(),
             startOdometerKm: prevOdo,
@@ -777,10 +781,19 @@ final class VehicleStore: ObservableObject {
             estimatedEnergyUsedKWh: energyUsed,
             consumptionKWhPer100Km: cons
         )
+        let priorTime = previous.rawDescriptors.first(where: { $0.key == "vehicle.vehicle.travelledDistance" })?.timestamp
+        let currentTime = current.rawDescriptors.first(where: { $0.key == "vehicle.vehicle.travelledDistance" })?.timestamp
+        newTrip.beganAt = priorTime ?? previous.fetchedAt
+        newTrip.endedAt = max(newTrip.startTime, currentTime ?? current.fetchedAt)
+        newTrip.originalBeganAt = newTrip.beganAt
+        newTrip.originalEndedAt = newTrip.endedAt
+        newTrip.originalStartOdometerKm = prevOdo
+        newTrip.originalEndOdometerKm = currOdo
+        newTrip.startPlace = Self.coordinateLabel(latitude: previous.latitude, longitude: previous.longitude)
+        newTrip.destination = Self.coordinateLabel(latitude: current.latitude, longitude: current.longitude)
+        newTrip.boundsConfirmed = false
         trips.insert(newTrip, at: 0)
-        if trips.count > 100 {
-            trips = Array(trips.prefix(100))
-        }
+        TripNotificationService.shared.notify(trip: newTrip, vin: current.vin)
     }
 
     private static func parseTyreSummary(_ dto: SmartMaintenanceTyreDiagnosisDto) -> (summary: String?, isOK: Bool) {
@@ -809,7 +822,7 @@ final class VehicleStore: ObservableObject {
         }
     }
 
-    private func persistSnapshotAndLists() {
+    func persistSnapshotAndLists() {
         if let snap = snapshot, let data = try? JSONEncoder().encode(snap) {
             UserDefaults.standard.set(data, forKey: StorageKeys.snapshot)
         }
@@ -818,6 +831,9 @@ final class VehicleStore: ObservableObject {
         }
         if let tData = try? JSONEncoder().encode(trips) {
             UserDefaults.standard.set(tData, forKey: StorageKeys.trips)
+            if let vin = cachedVIN, snapshot?.isDemoData != true {
+                UserDefaults.standard.set(tData, forKey: "i3cockpit.trips.vehicle.\(vin)")
+            }
         }
     }
 

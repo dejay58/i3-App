@@ -1,0 +1,45 @@
+import Foundation
+
+func expect(_ condition: @autoclosure () -> Bool, _ label: String) {
+    guard condition() else { fatalError("FAIL: \(label)") }
+    print("PASS: \(label)")
+}
+let base = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_780_000_000)).addingTimeInterval(8 * 3600)
+func trip(_ hour: Double, _ category: TripClassification, _ startKm: Double, day: Int = 0) -> RecordedTrip {
+    let date = base.addingTimeInterval(Double(day) * 86400 + hour * 3600)
+    var t = RecordedTrip(id: UUID(), timestamp: date, startOdometerKm: startKm, endOdometerKm: startKm + 10,
+        distanceKm: 10, startSocPercent: 80, endSocPercent: 75, estimatedEnergyUsedKWh: 2,
+        consumptionKWhPer100Km: 20)
+    t.beganAt = date; t.endedAt = date.addingTimeInterval(1800); t.classification = category
+    return t
+}
+let p1 = trip(0, .personal, 100), p2 = trip(1, .personal, 110)
+expect(TripGrouping.groups(for: [p1, p2]).count == 1, "Consecutive private trips group within a day")
+let business = trip(2, .dronePix, 120), p3 = trip(3, .personal, 130)
+expect(TripGrouping.groups(for: [p1, p2, business, p3]).count == 3, "Business trip is a private grouping barrier")
+let b2 = trip(3, .dronePix, 130)
+expect(TripGrouping.groups(for: [business, b2]).count == 2, "Business trips never auto-merge")
+let unknown = trip(1, .unclassified, 110), p4 = trip(2, .personal, 120)
+expect(TripGrouping.groups(for: [p1, unknown, p4]).count == 3, "Unclassified trip is a barrier")
+expect(TripGrouping.groups(for: [p1, trip(0, .personal, 110, day: 1)]).count == 2, "No cross-day private auto-merge")
+expect(TripGrouping.groups(for: [p1, trip(1, .personal, 150)]).count == 2, "Odometer gaps block auto-merge")
+var m1 = business, m2 = b2
+let groupID = UUID(); m1.manualGroupID = groupID; m2.manualGroupID = groupID
+expect(TripGrouping.groups(for: [m1, m2]).count == 1, "Manual business grouping supported")
+var settings = UserSettings()
+expect(settings.estimatedSoHPercent == nil, "Missing battery data never implies 100% SoH")
+settings.acPricePerKWh = 0
+var charging = DemoDataFactory.makeChargingHistory()[0]
+charging.costOverride = ChargingCost(mode: .total, amount: 0, isEstimate: false)
+expect(charging.calculatedCostEUR(using: settings) == 0, "Zero total cost is preserved")
+charging.costOverride = ChargingCost(mode: .perKWh, amount: 0.25, isEstimate: true)
+expect(abs(charging.calculatedCostEUR(using: settings) - charging.gridEnergyKWh * 0.25) < 0.00001, "Estimated energy-times-rate cost")
+charging.costOverride = ChargingCost(mode: .total, amount: 7, isEstimate: false)
+expect(charging.calculatedCostEUR(using: settings) == 7, "Manual total overrides rate")
+let encoder = JSONEncoder(), decoder = JSONDecoder()
+let encoded = try encoder.encode(p1)
+var legacy = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+for key in ["beganAt", "endedAt", "classification", "boundsConfirmed", "autoGroupingDisabled"] { legacy.removeValue(forKey: key) }
+let decoded = try decoder.decode(RecordedTrip.self, from: JSONSerialization.data(withJSONObject: legacy))
+expect(decoded.category == .unclassified, "Legacy trips migrate without lost data")
+print("ALL MODEL CHECKS PASSED")

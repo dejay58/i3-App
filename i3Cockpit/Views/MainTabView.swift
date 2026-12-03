@@ -18,10 +18,11 @@ struct MainTabView: View {
                 }
                 .tag(1)
 
-            TripsAndBatteryView()
+            TripLogView()
                 .tabItem {
-                    Label("Fahrten & Akku", systemImage: "road.lanes")
+                    Label("Fahrtenbuch", systemImage: "road.lanes")
                 }
+                .badge(store.unclassifiedTripsCount)
                 .tag(2)
 
             SetupAndSettingsView()
@@ -33,6 +34,15 @@ struct MainTabView: View {
             BMWTestAreaView()
                 .tabItem { Label("Testbereich", systemImage: "testtube.2") }
                 .tag(4)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if store.unclassifiedTripsCount > 0 && selectedTab != 2 {
+                Button { selectedTab = 2 } label: {
+                    Label("\(store.unclassifiedTripsCount) Fahrt(en) noch zuordnen", systemImage: "car.badge.gearshape")
+                        .font(.caption.weight(.semibold)).frame(maxWidth: .infinity).padding(8)
+                        .background(Color.orange.opacity(0.15))
+                }
+            }
         }
         .tint(.cyan)
         .sheet(item: $store.costSessionToEdit, onDismiss: { store.showNextCostPrompt() }) { session in
