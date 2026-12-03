@@ -6,15 +6,23 @@ on:
       marketing_version:
         description: "App-Version (z. B. 1.0.0)"
         required: false
-        default: "1.0.0"
+        default: "1.0.2"
+      runner:
+        description: "Runner-Pool: ARM oder Intel (separat parallel startbar)"
+        type: choice
+        required: true
+        default: "macos-26-intel"
+        options:
+          - macos-26-intel
+          - macos-latest
 
 permissions:
   contents: read
 
 jobs:
   deploy-testflight:
-    name: Archive, Cloud-Sign & Upload to TestFlight
-    runs-on: macos-latest
+    name: TestFlight (${{ inputs.runner || 'macos-26-intel' }})
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 40
 
     steps:
@@ -65,7 +73,7 @@ jobs:
         run: |
           APPLE_TEAM_ID="${SECRET_TEAM_ID:-H4JX7W5JSY}"
           APP_BUNDLE_ID="${SECRET_BUNDLE_ID:-at.dejay58.i3cockpit}"
-          BUILD_NUM="$(date -u +%Y%m%d%H%M)"
+          BUILD_NUM="$(date -u +%Y%m%d%H%M).${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
           echo "Verwende Team ${APPLE_TEAM_ID}, Bundle ${APP_BUNDLE_ID}, Version ${MARKETING_VER} (Build ${BUILD_NUM})"
 
           cat > project.yml <<EOF
