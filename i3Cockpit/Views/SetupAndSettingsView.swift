@@ -245,7 +245,7 @@ struct SetupAndSettingsView: View {
                 Text(String(format: "%.2f €/kWh", store.settings.acPricePerKWh))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                Stepper("", value: $store.settings.acPricePerKWh, in: 0.05...1.20, step: 0.01)
+                Stepper("", value: $store.settings.acPricePerKWh, in: 0.0...1.20, step: 0.01)
                     .labelsHidden()
             }
 
@@ -255,7 +255,7 @@ struct SetupAndSettingsView: View {
                 Text(String(format: "%.2f €/kWh", store.settings.dcPricePerKWh))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                Stepper("", value: $store.settings.dcPricePerKWh, in: 0.15...1.50, step: 0.01)
+                Stepper("", value: $store.settings.dcPricePerKWh, in: 0.0...1.50, step: 0.01)
                     .labelsHidden()
             }
 

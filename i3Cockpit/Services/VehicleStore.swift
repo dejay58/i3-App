@@ -32,6 +32,9 @@ final class VehicleStore: ObservableObject {
     @Published var cachedContainerId: String?
     @Published var cachedBasicData: VehicleBasicDataDto?
 
+    @Published var costSessionToEdit: ChargingSessionItem?
+    private var costPromptQueue: [ChargingSessionItem] = []
+
     @Published var availableVehicles: [VehicleMappingDto] = []
     @Published var isLoadingVehicles = false
 
@@ -198,6 +201,8 @@ final class VehicleStore: ObservableObject {
         cancelAuthorizationPolling()
         KeychainHelper.deleteSession()
         authSession = nil
+        costSessionToEdit = nil
+        costPromptQueue = []
         availableVehicles = []
         cachedVIN = nil
         cachedContainerId = nil
@@ -240,6 +245,8 @@ final class VehicleStore: ObservableObject {
         }
         let savedProfile = defaults.data(forKey: "i3cockpit.batteryProfile.\(vin)")
             .flatMap { try? JSONDecoder().decode(UserSettings.self, from: $0) }
+        costSessionToEdit = nil
+        costPromptQueue = []
         cachedVIN = vin
         settings.variant = savedProfile?.variant ?? .i3_120
         settings.batteryOverride = savedProfile?.batteryOverride
@@ -390,7 +397,10 @@ final class VehicleStore: ObservableObject {
             self.statusBannerMessage = nil
             persistSnapshotAndLists()
 
-            if forceMetadataReload || chargingSessions.isEmpty {
+            // Historie beim Öffnen höchstens einmal pro Stunde prüfen, sowie nach Ladeende.
+            let lastHistory = UserDefaults.standard.object(forKey: "i3cockpit.historyRefresh.\(vin)") as? Date ?? .distantPast
+            let chargingEnded = previousRealSnapshot?.chargingState == .charging && builtSnapshot.chargingState != .charging
+            if forceMetadataReload || chargingSessions.isEmpty || chargingEnded || Date().timeIntervalSince(lastHistory) >= 3600 {
                 await loadChargingHistory()
             }
         } catch BMWAPIError.unauthorized {
@@ -472,11 +482,76 @@ final class VehicleStore: ObservableObject {
                 )
             }.sorted(by: { $0.startDate > $1.startDate })
 
-            self.chargingSessions = mapped
+            guard cachedVIN == vin else { return }
+            applyCostsAndDiscoverNewSessions(mapped, vin: vin)
+            UserDefaults.standard.set(Date(), forKey: "i3cockpit.historyRefresh.\(vin)")
             persistSnapshotAndLists()
         } catch {
             self.errorMessage = error.localizedDescription
         }
+    }
+
+    // MARK: - Kosten je Fahrzeug und Ladevorgang dauerhaft speichern
+
+    private func costRecords(vin: String) -> [String: ChargingCost] {
+        guard let data = UserDefaults.standard.data(forKey: "i3cockpit.costs.\(vin)") else { return [:] }
+        return (try? JSONDecoder().decode([String: ChargingCost].self, from: data)) ?? [:]
+    }
+
+    private func applyCostsAndDiscoverNewSessions(_ sessions: [ChargingSessionItem], vin: String) {
+        let defaults = UserDefaults.standard
+        var records = costRecords(vin: vin)
+        let seenKey = "i3cockpit.costsSeen.\(vin)"
+        let pendingKey = "i3cockpit.costsPending.\(vin)"
+        let storedSeen = defaults.stringArray(forKey: seenKey)
+        // Beim ersten Import keine Nachfrage für die gesamte alte Historie.
+        var seen = Set(storedSeen ?? chargingSessions.map { $0.costKey })
+        let hasBaseline = storedSeen != nil || !chargingSessions.isEmpty
+        var pending = Set(defaults.stringArray(forKey: pendingKey) ?? [])
+        for session in sessions where session.endDate > session.startDate && session.endDate <= Date() {
+            if !seen.contains(session.costKey) && hasBaseline { pending.insert(session.costKey) }
+            seen.insert(session.costKey)
+            if records[session.costKey] == nil {
+                records[session.costKey] = ChargingCost(mode: .perKWh,
+                    amount: session.isDCFastCharge ? settings.dcPricePerKWh : settings.acPricePerKWh,
+                    isEstimate: true)
+            }
+        }
+        defaults.set(Array(seen), forKey: seenKey)
+        defaults.set(Array(pending), forKey: pendingKey)
+        if let data = try? JSONEncoder().encode(records) { defaults.set(data, forKey: "i3cockpit.costs.\(vin)") }
+        chargingSessions = sessions.map { session in
+            var updated = session
+            updated.costOverride = records[session.costKey]
+            return updated
+        }
+        costPromptQueue = chargingSessions.filter { pending.contains($0.costKey) }
+        showNextCostPrompt()
+    }
+
+    func showNextCostPrompt() {
+        guard costSessionToEdit == nil, !costPromptQueue.isEmpty else { return }
+        costSessionToEdit = costPromptQueue.removeFirst()
+    }
+
+    func finishCostEditing(session: ChargingSessionItem, cost: ChargingCost?) {
+        guard let vin = cachedVIN else { costSessionToEdit = nil; return }
+        if let cost, cost.amount.isFinite, cost.amount >= 0 {
+            var records = costRecords(vin: vin)
+            records[session.costKey] = cost
+            if let data = try? JSONEncoder().encode(records) {
+                UserDefaults.standard.set(data, forKey: "i3cockpit.costs.\(vin)")
+            }
+            if let index = chargingSessions.firstIndex(where: { $0.costKey == session.costKey }) {
+                chargingSessions[index].costOverride = cost
+            }
+            persistSnapshotAndLists()
+        }
+        let key = "i3cockpit.costsPending.\(vin)"
+        let pending = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { $0 != session.costKey }
+        UserDefaults.standard.set(pending, forKey: key)
+        costPromptQueue.removeAll { $0.costKey == session.costKey }
+        costSessionToEdit = nil
     }
 
     // MARK: - Hilfsmethoden & Telematik-Auswertung

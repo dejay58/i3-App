@@ -100,6 +100,18 @@ struct VehicleSnapshot: Codable, Equatable {
 
 // MARK: - Aufbereitete Ladevorgänge
 
+enum ChargingCostMode: String, Codable, CaseIterable, Identifiable {
+    case perKWh, total
+    var id: String { rawValue }
+    var title: String { self == .perKWh ? "€/kWh" : "Gesamtbetrag (€)" }
+}
+
+struct ChargingCost: Codable, Equatable {
+    var mode: ChargingCostMode
+    var amount: Double
+    var isEstimate: Bool = false
+}
+
 struct ChargingSessionItem: Codable, Identifiable, Equatable {
     let id: String
     let startDate: Date
@@ -115,7 +127,13 @@ struct ChargingSessionItem: Codable, Identifiable, Equatable {
     let mileageKm: Int?
     let preconditioningUsed: Bool
 
+    var costOverride: ChargingCost? = nil
+    var costKey: String { String(Int64(startDate.timeIntervalSince1970)) }
+
     func calculatedCostEUR(using settings: UserSettings) -> Double {
+        if let cost = costOverride {
+            return cost.mode == .total ? cost.amount : gridEnergyKWh * cost.amount
+        }
         let rate = isDCFastCharge ? settings.dcPricePerKWh : settings.acPricePerKWh
         return gridEnergyKWh * rate
     }

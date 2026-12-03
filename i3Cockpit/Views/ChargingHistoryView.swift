@@ -193,6 +193,15 @@ struct ChargingHistoryView: View {
                         }
                     }
 
+                    Button {
+                        store.costSessionToEdit = item
+                    } label: {
+                        Label(item.costOverride?.isEstimate == false ? "Kosten ändern" : "Kosten eintragen (bisher geschätzt)",
+                              systemImage: "pencil.circle")
+                            .font(.caption)
+                    }
+                    .disabled(store.isLoadingChargingHistory || store.isRefreshing)
+
                     Divider()
 
                     HStack(spacing: 14) {

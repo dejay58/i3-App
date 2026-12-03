@@ -31,5 +31,10 @@ struct MainTabView: View {
                 .tag(3)
         }
         .tint(.cyan)
+        .sheet(item: $store.costSessionToEdit, onDismiss: { store.showNextCostPrompt() }) { session in
+            ChargingCostEditor(session: session)
+                .environmentObject(store)
+                .interactiveDismissDisabled()
+        }
     }
 }
