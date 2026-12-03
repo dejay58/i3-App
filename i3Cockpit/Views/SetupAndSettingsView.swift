@@ -11,6 +11,7 @@ struct SetupAndSettingsView: View {
         NavigationStack {
             Form {
                 bmwConnectionSection
+                vehicleSelectionSection
                 vehicleAndTariffSection
                 diagnosticsSection
             }
@@ -46,13 +47,14 @@ struct SetupAndSettingsView: View {
                 } label: {
                     Label("Fahrzeugdaten, Bild & Reifen neu synchronisieren", systemImage: "arrow.triangle.2.circlepath")
                 }
-                .disabled(store.isRefreshing)
+                .disabled(store.isRefreshing || store.isLoadingVehicles || store.isLoadingChargingHistory)
 
                 Button(role: .destructive) {
                     store.disconnectBMW()
                 } label: {
                     Label("BMW-Verbindung trennen", systemImage: "rectangle.portrait.and.arrow.right")
                 }
+                .disabled(store.isRefreshing || store.isLoadingVehicles || store.isLoadingChargingHistory)
             } else {
                 DisclosureGroup("Einmalige Vorbereitung im MyBMW-Webportal (2 Min.)", isExpanded: $showPortalSteps) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -158,6 +160,47 @@ struct SetupAndSettingsView: View {
             Text("BMW CarData Verbindung")
         } footer: {
             Text("Zugangstokens werden ausschließlich verschlüsselt im lokalen iOS-Schlüsselbund (Keychain) auf deinem iPhone gespeichert – ohne Fremdserver.")
+        }
+    }
+
+    @ViewBuilder
+    private var vehicleSelectionSection: some View {
+        if store.isConnectedToBMW {
+            Section {
+                Button {
+                    Task { await store.loadAvailableVehicles() }
+                } label: {
+                    Label(store.isLoadingVehicles ? "Fahrzeuge werden geladen …" : "Fahrzeuge vom BMW-Konto laden",
+                          systemImage: "car.2.fill")
+                }
+                .disabled(store.isRefreshing || store.isLoadingVehicles || store.isLoadingChargingHistory)
+
+                ForEach(store.availableVehicles) { vehicle in
+                    Button {
+                        Task { await store.selectVehicle(vin: vehicle.vin) }
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(vehicle.vin == store.cachedVIN
+                                     ? (store.cachedBasicData?.modelName ?? "Ausgewähltes Fahrzeug")
+                                     : "Fahrzeug auswählen")
+                                Text("FIN: \(vehicle.vin)")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if vehicle.vin == store.cachedVIN {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                            }
+                        }
+                    }
+                    .disabled(store.isRefreshing || store.isLoadingVehicles || store.isLoadingChargingHistory)
+                }
+            } header: {
+                Text("Fahrzeug auswählen")
+            } footer: {
+                Text("Wähle deinen i3 anhand der FIN. Deine BMW-Verbindung bleibt bestehen; die Auswahl wird gespeichert. Fehlt ein Auto, prüfe dessen CarData-Freigabe im BMW-Portal.")
+            }
         }
     }
 

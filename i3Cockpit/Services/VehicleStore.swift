@@ -32,6 +32,9 @@ final class VehicleStore: ObservableObject {
     @Published var cachedContainerId: String?
     @Published var cachedBasicData: VehicleBasicDataDto?
 
+    @Published var availableVehicles: [VehicleMappingDto] = []
+    @Published var isLoadingVehicles = false
+
     private let client = BMWCarDataClient()
     private var authPollingTask: Task<Void, Never>?
 
@@ -192,6 +195,7 @@ final class VehicleStore: ObservableObject {
         cancelAuthorizationPolling()
         KeychainHelper.deleteSession()
         authSession = nil
+        availableVehicles = []
         cachedVIN = nil
         cachedContainerId = nil
         cachedBasicData = nil
@@ -201,6 +205,56 @@ final class VehicleStore: ObservableObject {
         UserDefaults.standard.removeObject(forKey: StorageKeys.cachedBasicData)
         deleteCachedVehicleImage()
         activateDemoMode()
+    }
+
+    // MARK: - Fahrzeugauswahl (BMW-Sitzung bleibt erhalten)
+
+    func loadAvailableVehicles() async {
+        guard authSession != nil, !isLoadingVehicles, !isRefreshing,
+              !isLoadingChargingHistory else { return }
+        isLoadingVehicles = true
+        defer { isLoadingVehicles = false }
+        do {
+            let token = try await validAccessToken()
+            availableVehicles = try await client.fetchVehicleMappings(accessToken: token) { [weak self] in
+                self?.recordQuotaCall()
+            }
+            if availableVehicles.isEmpty {
+                errorMessage = "BMW hat keine freigegebenen Fahrzeuge zurückgegeben. Bitte die CarData-Freigabe im BMW-Portal prüfen."
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func changeVehicle(to vin: String) {
+        guard vin != cachedVIN else { return }
+        let defaults = UserDefaults.standard
+        // Lokale Fahrten getrennt je FIN sichern, nie zwischen Autos vermischen.
+        if let oldVIN = cachedVIN, snapshot?.isDemoData == false,
+           let data = try? JSONEncoder().encode(trips) {
+            defaults.set(data, forKey: "i3cockpit.trips.vehicle.\(oldVIN)")
+        }
+        cachedVIN = vin
+        defaults.set(vin, forKey: StorageKeys.cachedVIN)
+        cachedBasicData = nil
+        vehicleImage = nil
+        snapshot = nil
+        chargingSessions = []
+        trips = defaults.data(forKey: "i3cockpit.trips.vehicle.\(vin)")
+            .flatMap { try? JSONDecoder().decode([RecordedTrip].self, from: $0) } ?? []
+        for key in [StorageKeys.cachedBasicData, StorageKeys.snapshot, StorageKeys.charging, StorageKeys.trips] {
+            defaults.removeObject(forKey: key)
+        }
+        deleteCachedVehicleImage()
+        persistSnapshotAndLists()
+    }
+
+    func selectVehicle(vin: String) async {
+        guard !isRefreshing, !isLoadingVehicles, !isLoadingChargingHistory,
+              availableVehicles.contains(where: { $0.vin == vin }) else { return }
+        changeVehicle(to: vin)
+        await refreshVehicleData()
     }
 
     // MARK: - Fahrzeugdaten aktualisieren (extrem sparsam mit dem 50/Tag-Kontingent!)
@@ -213,7 +267,7 @@ final class VehicleStore: ObservableObject {
             return
         }
 
-        guard !isRefreshing else { return }
+        guard !isRefreshing, !isLoadingVehicles else { return }
         isRefreshing = true
         errorMessage = nil
         defer { isRefreshing = false }
@@ -221,20 +275,22 @@ final class VehicleStore: ObservableObject {
         do {
             let token = try await validAccessToken()
 
-            // 1. VIN ermitteln (nur beim ersten Mal oder bei Reset -> spart 1 API Call)
+            // Eine gespeicherte Auswahl auch beim Metadaten-Refresh respektieren.
             let vin: String
-            if let existingVIN = cachedVIN, !existingVIN.isEmpty, !forceMetadataReload {
+            if let existingVIN = cachedVIN, !existingVIN.isEmpty {
                 vin = existingVIN
             } else {
                 let mappings = try await client.fetchVehicleMappings(accessToken: token) { [weak self] in
                     self?.recordQuotaCall()
                 }
-                guard let chosen = mappings.first(where: { $0.mappingType?.uppercased() == "PRIMARY" }) ?? mappings.first else {
-                    throw BMWAPIError.noPrimaryVehicleFound
+                availableVehicles = mappings
+                guard !mappings.isEmpty else { throw BMWAPIError.noPrimaryVehicleFound }
+                guard mappings.count == 1, let chosen = mappings.first else {
+                    statusBannerMessage = "Mehrere Fahrzeuge gefunden. Bitte unter Setup → Fahrzeug auswählen deinen i3 wählen."
+                    return
                 }
+                changeVehicle(to: chosen.vin)
                 vin = chosen.vin
-                cachedVIN = vin
-                UserDefaults.standard.set(vin, forKey: StorageKeys.cachedVIN)
             }
 
             // 2. Basisdaten einmalig laden & BMW i3 Variante automatisch erkennen
