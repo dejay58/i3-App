@@ -5,12 +5,24 @@ struct AppearanceSettingsView: View {
     @EnvironmentObject private var store: VehicleStore
     var body: some View {
         Form {
-            Section("Drei Designs · gleiche Funktionen") {
+            Section("Aufbau & Design · gleiche Funktionen") {
                 Picker("Design", selection: Binding(get: { store.design }, set: { store.settings.appDesign = $0 })) {
                     ForEach(AppDesign.allCases) { design in Text(design.title).tag(design) }
                 }
-                Text("Electric: dunkles Cockpit mit Ringanzeige. Atelier: warmes Papier, große Typografie und ruhige Flächen. Night Drive: kontrastreiche digitale Instrumente in Limette auf Schwarz.")
+                Text(store.design.layoutDescription).font(.subheadline)
+                Text("Fünf neue Layouts verändern Aufbau und Navigation, nicht nur Farben. Alle Bereiche, Fahrzeugauswahl und gespeicherten Daten bleiben identisch. Der Wechsel selbst ruft keine BMW-Daten ab.")
                     .font(.caption).foregroundStyle(.secondary)
+                ForEach(AppDesign.allCases.filter { $0.usesStructuralLayout }) { design in
+                    Button { store.settings.appDesign = design } label: {
+                        HStack(alignment: .top) {
+                            Image(systemName: design == store.design ? "checkmark.circle.fill" : "circle")
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(design.title).font(.headline)
+                                Text(design.layoutDescription).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                    }.buttonStyle(.plain)
+                }
             }
             Section("Konfigurationsupdates") {
                 Button("Jetzt nach Updates suchen") { Task { await store.checkAppearanceUpdate(onActivation: true) } }

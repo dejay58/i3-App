@@ -7,35 +7,10 @@ struct MainTabView: View {
     @State private var selectedTab: Int = 0
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            CockpitView(switchToSetupTab: { selectedTab = 3 })
-                .tabItem {
-                    Label("Cockpit", systemImage: "bolt.car.fill")
-                }
-                .tag(0)
-
-            ChargingHistoryView()
-                .tabItem {
-                    Label("Laden", systemImage: "bolt.fill")
-                }
-                .tag(1)
-
-            TripLogView()
-                .tabItem {
-                    Label("Fahrtenbuch", systemImage: "road.lanes")
-                }
-                .badge(store.unclassifiedTripsCount)
-                .tag(2)
-
-            SetupAndSettingsView()
-                .tabItem {
-                    Label("Setup", systemImage: "gearshape.fill")
-                }
-                .tag(3)
-
-            BMWTestAreaView()
-                .tabItem { Label("Testbereich", systemImage: "testtube.2") }
-                .tag(4)
+        Group {
+            if store.design.usesStructuralLayout {
+                StructuralAppShell(selection: $selectedTab)
+            } else { legacyTabs }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if store.unclassifiedTripsCount > 0 && selectedTab != 2 {
@@ -68,4 +43,37 @@ struct MainTabView: View {
                 .interactiveDismissDisabled()
         }
     }
+    private var legacyTabs: some View {
+        TabView(selection: $selectedTab) {
+            CockpitView(switchToSetupTab: { selectedTab = 3 })
+                .tabItem {
+                    Label("Cockpit", systemImage: "bolt.car.fill")
+                }
+                .tag(0)
+
+            ChargingHistoryView()
+                .tabItem {
+                    Label("Laden", systemImage: "bolt.fill")
+                }
+                .tag(1)
+
+            TripLogView()
+                .tabItem {
+                    Label("Fahrtenbuch", systemImage: "road.lanes")
+                }
+                .badge(store.unclassifiedTripsCount)
+                .tag(2)
+
+            SetupAndSettingsView()
+                .tabItem {
+                    Label("Setup", systemImage: "gearshape.fill")
+                }
+                .tag(3)
+
+            BMWTestAreaView()
+                .tabItem { Label("Testbereich", systemImage: "testtube.2") }
+                .tag(4)
+        }
+    }
+
 }

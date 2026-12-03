@@ -1,10 +1,37 @@
 import Foundation
 
 enum AppDesign: String, Codable, CaseIterable, Identifiable {
-    case classic, paper, instrument
+    case classic, paper, instrument, dashboard, vehicle, gauges, timeline, minimal
     var id: String { rawValue }
     var title: String {
-        switch self { case .classic: return "Electric · Original"; case .paper: return "Atelier · Hell & warm"; case .instrument: return "Night Drive · Instrumente" }
+        switch self {
+        case .classic: return "Electric · Original"
+        case .paper: return "Atelier · Hell & warm"
+        case .instrument: return "Night Drive · Instrumente"
+        case .dashboard: return "Mosaic · Dashboard"
+        case .vehicle: return "Orbit · Fahrzeugzentriert"
+        case .gauges: return "Focus · Instrumententafel"
+        case .timeline: return "Journey · Timeline"
+        case .minimal: return "Pure · Minimal"
+        }
+    }
+    var usesStructuralLayout: Bool {
+        switch self {
+        case .dashboard, .vehicle, .gauges, .timeline, .minimal: return true
+        default: return false
+        }
+    }
+    var layoutDescription: String {
+        switch self {
+        case .classic: return "Das ursprüngliche Karten-Cockpit mit Tab-Leiste."
+        case .paper: return "Bestehender Aufbau mit warmer Papieroptik."
+        case .instrument: return "Bestehender Aufbau mit digitaler Instrumentenoptik."
+        case .dashboard: return "Modulares Kachelraster und schwebende Bereichsnavigation."
+        case .vehicle: return "Fahrzeug im Mittelpunkt, Zustände darum, Details im ausziehbaren Panel."
+        case .gauges: return "Große durchwischbare Instrumente mit seitlicher Bereichsleiste."
+        case .timeline: return "Chronologischer Verlauf aus Fahrten und Ladungen mit Navigation im Kopf."
+        case .minimal: return "Reichweite im Mittelpunkt, reduzierte Startseite und ein aufklappbares Bereichsmenü."
+        }
     }
 }
 

@@ -125,4 +125,11 @@ expect(!LowVoltageRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-4*360
 expect(LowVoltageRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-86400), now: now, enabled: true), "12V allowed on next Vienna day")
 expect(!LowVoltageRefreshPolicy.isDue(lastAttempt: nil, now: now, enabled: false), "12V automatic switch disables requests")
 expect(!LowVoltageRefreshPolicy.isDue(lastAttempt: nil, now: instant("2026-12-02T20:00:00Z"), enabled: true), "12V automatic respects daytime")
+expect(AppDesign.allCases.count == 8, "Eight selectable designs including existing three")
+expect(AppDesign.allCases.filter { $0.usesStructuralLayout }.count == 5, "Five genuinely new layout families")
+for design in AppDesign.allCases {
+    let restored = try decoder.decode(AppDesign.self, from: encoder.encode(design))
+    expect(restored == design, "Design selection roundtrip: " + design.rawValue)
+}
+expect(AppDesign(rawValue: "classic") == .classic && AppDesign(rawValue: "paper") == .paper && AppDesign(rawValue: "instrument") == .instrument, "Existing design settings preserved")
 print("ALL MODEL CHECKS PASSED")
