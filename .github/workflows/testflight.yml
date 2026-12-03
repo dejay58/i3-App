@@ -1,5 +1,5 @@
 name: Upload to TestFlight
-run-name: TestFlight ${{ inputs.marketing_version || '1.1.3' }} · ${{ inputs.runner || 'xcode-27' }} · ${{ github.event_name }}
+run-name: TestFlight ${{ inputs.marketing_version || '1.2.0' }} · ${{ inputs.runner || 'xcode-27' }} · ${{ github.event_name }}
 
 on:
   schedule:
@@ -10,7 +10,7 @@ on:
       marketing_version:
         description: "App-Version (z. B. 1.0.0)"
         required: false
-        default: "1.1.3"
+        default: "1.2.0"
       runner:
         description: "Runner-Pool"
         required: true
@@ -109,6 +109,7 @@ jobs:
             i3Cockpit/Models/AppRuntimeLog.swift \
             i3Cockpit/Models/LocationMemory.swift \
             i3Cockpit/Models/TripNotificationTarget.swift \
+            i3Cockpit/Models/FeatureModels.swift \
             i3Cockpit/Models/BMWDiagnosticCatalogue.swift \
             Tests/main.swift -o "$RUNNER_TEMP/model-checks"
           "$RUNNER_TEMP/model-checks"
@@ -153,7 +154,7 @@ jobs:
         env:
           SECRET_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           SECRET_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
-          MARKETING_VER: ${{ inputs.marketing_version || '1.1.3' }}
+          MARKETING_VER: ${{ inputs.marketing_version || '1.2.0' }}
         run: |
           APPLE_TEAM_ID="${SECRET_TEAM_ID:-H4JX7W5JSY}"
           APP_BUNDLE_ID="${SECRET_BUNDLE_ID:-at.dejay58.i3cockpit}"

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct TripsAndBatteryView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
     @State private var showHiddenMenuGuide: Bool = false
 
@@ -23,8 +24,8 @@ struct TripsAndBatteryView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("Akku & Verbrauch")
+            .background(theme.background)
+            .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Akku & Verbrauch")
             .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -94,7 +95,7 @@ struct TripsAndBatteryView: View {
                     in: (store.settings.effectiveBattery.netKWh * 0.65)...store.settings.effectiveBattery.grossKWh,
                     step: 0.1
                 )
-                .tint(.cyan)
+                .tint(theme.accent)
 
                 DisclosureGroup("So liest du „Batt. Kapa. max“ kostenlos im i3-Tacho aus", isExpanded: $showHiddenMenuGuide) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -111,7 +112,7 @@ struct TripsAndBatteryView: View {
             }
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(theme.card, in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
     }
 
     private func metricBox(title: String, value: String) -> some View {
@@ -137,7 +138,7 @@ struct TripsAndBatteryView: View {
                 Spacer()
                 Text(String(format: "%.1f kWh / 100 km", store.settings.effectiveConsumptionKWhPer100Km))
                     .font(.subheadline.weight(.bold).monospacedDigit())
-                    .foregroundStyle(.cyan)
+                    .foregroundStyle(theme.accent)
             }
 
             Slider(
@@ -145,7 +146,7 @@ struct TripsAndBatteryView: View {
                 in: 11.0...23.0,
                 step: 0.2
             )
-            .tint(.cyan)
+            .tint(theme.accent)
 
             HStack {
                 Text(String(format: "Heimstrom-Kosten: ~%.2f € / 100 km", costPer100Km))
@@ -161,7 +162,7 @@ struct TripsAndBatteryView: View {
             }
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(theme.card, in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
     }
 
 }

@@ -97,14 +97,14 @@ extension VehicleStore {
     func tripCSV(grouped: Bool) -> String {
         func escape(_ value: String) -> String { "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
         let date = ISO8601DateFormatter()
-        var rows = [["FIN", "IDs", "Zuordnung", "Zeit von", "Zeit bis", "km Start", "km Ende", "Distanz km", "Startort", "Zielort", "Zweck", "Einzelabschnitte", "Datenqualität"]]
+        var rows = [["FIN", "IDs", "Zuordnung", "Zeit von", "Zeit bis", "km Start", "km Ende", "Distanz km", "Startort", "Zielort", "Route", "Zweck", "Einzelabschnitte", "Datenqualität"]]
         let groups = grouped ? tripLogGroups : trips.sorted { $0.startTime < $1.startTime }.map { TripLogGroup(entries: [$0]) }
         for group in groups.sorted(by: { $0.first.startTime < $1.first.startTime }) {
             let first = group.first, last = group.last
             rows.append([cachedVIN ?? "", group.entries.map { $0.id.uuidString }.joined(separator: ","), group.category.title,
                 date.string(from: first.startTime), date.string(from: last.endTime),
                 String(format: "%.1f", first.startOdometerKm), String(format: "%.1f", last.endOdometerKm),
-                String(format: "%.1f", group.distanceKm), first.startPlace ?? "Nicht geliefert", last.destination ?? "Nicht geliefert",
+                String(format: "%.1f", group.distanceKm), placeName(coordinate: first.resolvedStartCoordinate, fallback: first.startPlace), placeName(coordinate: last.resolvedEndCoordinate, fallback: last.destination), routeSummary(for: group),
                 group.entries.compactMap { $0.businessPurpose }.joined(separator: " / "), String(group.entries.count),
                 group.entries.allSatisfy { $0.boundsConfirmed == true } ? "Manuell bestätigt; BMW-Abrufabschnitte" : "Rekonstruiert zwischen BMW-Abrufen; Zeiten/Orte können abweichen; Fahrten können fehlen"])
         }

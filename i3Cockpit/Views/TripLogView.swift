@@ -10,6 +10,7 @@ struct TripLogDocument: FileDocument {
 }
 
 struct TripLogView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
     @State private var filter: TripClassification? = nil
     @State private var selecting = false
@@ -73,7 +74,7 @@ struct TripLogView: View {
                     }
                 }
             }
-            .navigationTitle("Fahrtenbuch")
+            .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Fahrtenbuch")
             .navigationDestination(item: $store.notificationTripTarget) { target in
                 NotificationTripDetailView(target: target)
             }
@@ -143,6 +144,7 @@ struct TripLogArchive: Codable {
 }
 
 struct TripGroupRow: View {
+    @Environment(\.appTheme) private var theme
     let group: TripLogGroup
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -167,6 +169,7 @@ struct TripGroupRow: View {
 }
 
 struct TripGroupDetailView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
     let ids: Set<UUID>
     @State private var editingTrip: RecordedTrip?
@@ -194,12 +197,13 @@ struct TripGroupDetailView: View {
                 Button("Zusammenfassung auflösen") { store.splitTripGroup(ids: ids) }
             }
         }
-        .navigationTitle("Fahrtdetails")
+        .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Fahrtdetails")
         .sheet(item: $editingTrip) { trip in TripEditorView(trip: trip) }
     }
 }
 
 struct TripEditorView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
     @Environment(\.dismiss) private var dismiss
     @State var trip: RecordedTrip
@@ -238,7 +242,7 @@ struct TripEditorView: View {
                     }
                 }
             }
-            .navigationTitle("Fahrt bearbeiten")
+            .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Fahrt bearbeiten")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

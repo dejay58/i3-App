@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct BMWTestAreaView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
     @State private var search = ""
     @State private var showLogExport = false
@@ -69,7 +70,7 @@ struct BMWTestAreaView: View {
                                     .font(.caption.monospaced()).textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading).padding()
                             }
-                            .navigationTitle("BMW-Rohantwort").navigationBarTitleDisplayMode(.inline)
+                            .scrollContentBackground(.hidden).background(theme.background).navigationTitle("BMW-Rohantwort").navigationBarTitleDisplayMode(.inline)
                         } label: {
                             Text(key).font(.caption.monospaced())
                         }
@@ -93,7 +94,7 @@ struct BMWTestAreaView: View {
                     }
                 }
             }
-            .navigationTitle("Testbereich")
+            .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Testbereich")
             .fileExporter(isPresented: $showLogExport, document: logDocument, contentType: .json,
                           defaultFilename: "i3-Laufzeit-Log") { result in
                 if case .failure(let error) = result { logExportError = error.localizedDescription }
@@ -107,6 +108,7 @@ struct BMWTestAreaView: View {
 }
 
 struct DiagnosticValueRow: View {
+    @Environment(\.appTheme) private var theme
     let key: String
     let entry: TelematicDataEntryDto?
     var status: String? = nil
@@ -136,6 +138,7 @@ struct DiagnosticValueRow: View {
 }
 
 struct LowVoltageBatterySection: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
     private let fields = [
         ("Spannung", "vehicle.electricalSystem.battery.voltage"),

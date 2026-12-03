@@ -2,14 +2,40 @@ import SwiftUI
 import Charts
 
 struct ChargingHistoryView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
 
+    @State private var period: ChargePeriod = .month30
+    @State private var lineChart = false
+    @State private var showCosts = false
+    private var filteredSessions: [ChargingSessionItem] {
+        let now = Date(), start = period.start(now: Date())
+        return store.chargingSessions.filter { $0.startDate >= start && $0.startDate <= now }
+    }
+    private struct ChartBucket: Identifiable {
+        let date: Date
+        var kWh: Double
+        var euros: Double
+        var id: Date { date }
+    }
+    private var chartBuckets: [ChartBucket] {
+        var values: [Date: ChartBucket] = [:]
+        for session in filteredSessions {
+            let date = Calendar.current.dateInterval(of: period == .day ? .hour : .day, for: session.startDate)?.start ?? session.startDate
+            var value = values[date] ?? ChartBucket(date: date, kWh: 0, euros: 0)
+            value.kWh += session.gridEnergyKWh
+            value.euros += session.calculatedCostEUR(using: store.settings)
+            values[date] = value
+        }
+        return values.values.sorted { $0.date < $1.date }
+    }
+
     private var totalKWh: Double {
-        store.chargingSessions.reduce(0.0) { $0 + $1.gridEnergyKWh }
+        filteredSessions.reduce(0.0) { $0 + $1.gridEnergyKWh }
     }
 
     private var totalCostEUR: Double {
-        store.chargingSessions.reduce(0.0) { $0 + $1.calculatedCostEUR(using: store.settings) }
+        filteredSessions.reduce(0.0) { $0 + $1.calculatedCostEUR(using: store.settings) }
     }
 
     private var averagePricePerKWh: Double {
@@ -21,9 +47,16 @@ struct ChargingHistoryView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Picker("Zeitraum", selection: $period) {
+                            ForEach(ChargePeriod.allCases) { Text($0.title).tag($0) }
+                        }
+                        Text("Nur tatsächlich gespeicherte Ladungen; der Zeitraum kann unvollständig sein. Die Jahresansicht nutzt lokal angesammelte Daten, nicht eine nachgewiesene vollständige BMW-Jahreshistorie.")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
                     summaryKPIHeader
 
-                    if !store.chargingSessions.isEmpty {
+                    if !filteredSessions.isEmpty {
                         chargingBarChartCard
                         sessionsListSection
                     } else {
@@ -38,8 +71,8 @@ struct ChargingHistoryView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("Laden & Kosten")
+            .background(theme.background)
+            .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Laden & Kosten")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -77,9 +110,9 @@ struct ChargingHistoryView: View {
             kpiCard(
                 title: "Geladene Energie",
                 value: String(format: "%.1f kWh", totalKWh),
-                subtitle: "\(store.chargingSessions.count) Ladevorgänge",
+                subtitle: "\(filteredSessions.count) Ladevorgänge",
                 icon: "bolt.batteryblock.fill",
-                tint: .cyan
+                tint: theme.accent
             )
 
             kpiCard(
@@ -109,35 +142,37 @@ struct ChargingHistoryView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(theme.card, in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
     }
 
     // MARK: - Swift Charts Balkendiagramm
 
     private var chargingBarChartCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Energie pro Ladung (kWh)")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                HStack(spacing: 10) {
-                    legendDot(color: .cyan, label: "AC Wallbox")
-                    legendDot(color: .orange, label: "DC CCS")
+            Picker("Kennzahl", selection: $showCosts) {
+                Text("Energie (kWh)").tag(false)
+                Text("Kosten (€)").tag(true)
+            }.pickerStyle(.segmented)
+            Picker("Diagramm", selection: $lineChart) {
+                Text("Balken").tag(false)
+                Text("Linie").tag(true)
+            }.pickerStyle(.segmented)
+            Chart(chartBuckets) { bucket in
+                if lineChart {
+                    LineMark(x: .value("Zeit", bucket.date), y: .value(showCosts ? "Euro" : "kWh", showCosts ? bucket.euros : bucket.kWh))
+                        .foregroundStyle(theme.accent).interpolationMethod(.linear)
+                    PointMark(x: .value("Zeit", bucket.date), y: .value(showCosts ? "Euro" : "kWh", showCosts ? bucket.euros : bucket.kWh))
+                        .foregroundStyle(theme.accent)
+                } else {
+                    BarMark(x: .value("Zeit", bucket.date), y: .value(showCosts ? "Euro" : "kWh", showCosts ? bucket.euros : bucket.kWh))
+                        .foregroundStyle(theme.accent).cornerRadius(4)
                 }
-            }
-
-            Chart(store.chargingSessions) { session in
-                BarMark(
-                    x: .value("Datum", session.startDate, unit: .day),
-                    y: .value("kWh", session.gridEnergyKWh)
-                )
-                .foregroundStyle(session.isDCFastCharge ? Color.orange : Color.cyan)
-                .cornerRadius(5)
-            }
-            .frame(height: 175)
+            }.frame(height: 190)
+            Text("Nur erfasste Zeitpunkte. Linien verbinden vorhandene Werte; sie belegen keine lückenlose Historie. Kosten können Schätzwerte enthalten.")
+                .font(.caption2).foregroundStyle(.secondary)
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(theme.card, in: RoundedRectangle(cornerRadius: theme.cardRadius))
     }
 
     private func legendDot(color: Color, label: String) -> some View {
@@ -159,7 +194,7 @@ struct ChargingHistoryView: View {
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 4)
 
-            ForEach(store.chargingSessions) { item in
+            ForEach(filteredSessions) { item in
                 let cost = item.calculatedCostEUR(using: store.settings)
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top) {
@@ -169,8 +204,8 @@ struct ChargingHistoryView: View {
                                     .font(.caption2.weight(.bold))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
-                                    .background((item.isDCFastCharge ? Color.orange : Color.cyan).opacity(0.18), in: Capsule())
-                                    .foregroundStyle(item.isDCFastCharge ? .orange : .cyan)
+                                    .background((item.isDCFastCharge ? Color.orange : theme.accent).opacity(0.18), in: Capsule())
+                                    .foregroundStyle(item.isDCFastCharge ? .orange : theme.accent)
 
                                 Text(item.locationTitle)
                                     .font(.subheadline.weight(.semibold))
@@ -189,7 +224,7 @@ struct ChargingHistoryView: View {
                                 .font(.subheadline.weight(.bold).monospacedDigit())
                             Text(String(format: "%.1f kWh", item.gridEnergyKWh))
                                 .font(.caption.monospacedDigit())
-                                .foregroundStyle(.cyan)
+                                .foregroundStyle(theme.accent)
                         }
                     }
 
@@ -216,7 +251,7 @@ struct ChargingHistoryView: View {
                     .font(.caption)
                 }
                 .padding(14)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(theme.card, in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
             }
         }
     }

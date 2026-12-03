@@ -34,7 +34,7 @@ enum BMWAPIError: LocalizedError {
 final class BMWCarDataClient {
     static let authBaseURL = "https://customer.bmwgroup.com"
     static let apiBaseURL = "https://api-cardata.bmwgroup.com"
-    static let containerName = "i3Cockpit_App"
+    static let containerName = "i3Cockpit_App_v2"
     static let containerPurpose = "Personal BMW i3 iOS Cockpit"
 
     // Optimiertes BMW i3 Telematik-Set (vermeidet den 294-Key CU-400 Fehler)
@@ -54,6 +54,16 @@ final class BMWCarDataClient {
         "vehicle.cabin.infotainment.navigation.currentLocation.longitude",
         "vehicle.cabin.infotainment.navigation.currentLocation.altitude",
         "vehicle.cabin.door.status",
+        "vehicle.cabin.door.lock.status",
+        "vehicle.body.hood.isOpen",
+        "vehicle.cabin.door.row1.driver.isOpen",
+        "vehicle.cabin.door.row1.passenger.isOpen",
+        "vehicle.cabin.door.row2.driver.isOpen",
+        "vehicle.cabin.door.row2.passenger.isOpen",
+        "vehicle.cabin.window.row1.driver.status",
+        "vehicle.cabin.window.row1.passenger.status",
+        "vehicle.cabin.window.row2.driver.status",
+        "vehicle.cabin.window.row2.passenger.status",
         "vehicle.body.trunk.door.isOpen",
         "vehicle.cabin.hvac.preconditioning.status.comfortState"
     ]

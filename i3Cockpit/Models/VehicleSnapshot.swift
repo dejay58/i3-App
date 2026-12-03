@@ -69,8 +69,8 @@ struct VehicleSnapshot: Codable, Equatable {
     // Karosserie & Sicherheit
     var isLocked: Bool?
     var lockRawText: String?
-    var allDoorsClosed: Bool
-    var allWindowsClosed: Bool
+    var allDoorsClosed: Bool?
+    var allWindowsClosed: Bool?
     var openItems: [String]
 
     // Reifen & 12V / REx

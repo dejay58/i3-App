@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct RememberedTariffsView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
     var body: some View {
         List {
@@ -20,11 +21,12 @@ struct RememberedTariffsView: View {
             } footer: {
                 Text("Standortabgleich über BMW-Koordinaten (bis 60 m) oder eine vollständige Straßenadresse, getrennt nach AC/DC und bekannten Anbietern. Ein Ortsname allein reicht nicht. Änderungen gelten für künftig neu berechnete Ladungen; vorhandene Einträge bleiben erhalten.")
             }
-        }.navigationTitle("Gemerkte Ladetarife")
+        }.scrollContentBackground(.hidden).background(theme.background).navigationTitle("Gemerkte Ladetarife")
     }
 }
 
 private struct RememberedTariffEditor: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
     @Environment(\.dismiss) private var dismiss
     let tariff: RememberedChargingTariff
@@ -48,6 +50,6 @@ private struct RememberedTariffEditor: View {
             Button("Standorttarif vergessen", role: .destructive) {
                 store.deleteLocationTariff(id: tariff.id); dismiss()
             }
-        }.navigationTitle("Standorttarif")
+        }.scrollContentBackground(.hidden).background(theme.background).navigationTitle("Standorttarif")
     }
 }

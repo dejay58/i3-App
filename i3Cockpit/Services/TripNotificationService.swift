@@ -84,14 +84,15 @@ final class TripNotificationService: NSObject, UNUserNotificationCenterDelegate 
 
     func scheduleRefresh() {
         let request = BGAppRefreshTaskRequest(identifier: Self.refreshIdentifier)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 3600)
+        request.earliestBeginDate = VehicleRefreshPolicy.nextBackgroundDate(after: Date())
         try? BGTaskScheduler.shared.submit(request)
     }
 }
 
 extension VehicleStore {
     func refreshForBackground() async {
-        guard isConnectedToBMW, remainingDailyQuota >= 10 else { return }
-        await refreshVehicleData()
+        guard isConnectedToBMW, remainingDailyQuota >= 10,
+              VehicleRefreshPolicy.allowsAutomatic(at: Date()) else { return }
+        await refreshAutomaticallyIfDue()
     }
 }

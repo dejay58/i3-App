@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct SetupAndSettingsView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
     @Environment(\.openURL) private var openURL
     @State private var showPortalSteps: Bool = true
@@ -14,13 +15,15 @@ struct SetupAndSettingsView: View {
                 vehicleSelectionSection
                 vehicleAndTariffSection
                 Section("Weitere Bereiche") {
+                    NavigationLink("Design & Konfigurationsupdates") { AppearanceSettingsView() }
+                    NavigationLink("Eigene Orte · 100-m-Umkreis") { NamedPlacesView() }
                     NavigationLink("Akku, 12-V-Status & Verbrauch") { TripsAndBatteryView() }
                     NavigationLink("Gemerkte Ladetarife pro Standort") { RememberedTariffsView() }
                     NavigationLink("Fahrtenbuch-Hinweise & Mitteilungen") { TripLogSettingsView() }
                 }
                 diagnosticsSection
             }
-            .navigationTitle("Setup & Einstellungen")
+            .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Setup & Einstellungen")
             .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -97,7 +100,7 @@ struct SetupAndSettingsView: View {
                         HStack {
                             Text(dc.userCode)
                                 .font(.title2.weight(.bold).monospaced())
-                                .foregroundStyle(.cyan)
+                                .foregroundStyle(theme.accent)
                             Spacer()
                             Button {
                                 UIPasteboard.general.string = dc.userCode
@@ -118,7 +121,7 @@ struct SetupAndSettingsView: View {
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(.cyan)
+                            .tint(theme.accent)
                         }
 
                         HStack(spacing: 8) {
@@ -300,6 +303,7 @@ struct SetupAndSettingsView: View {
 }
 
 struct RawTelematicsInspectorView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
 
     var body: some View {
@@ -333,7 +337,7 @@ struct RawTelematicsInspectorView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .navigationTitle("Telematik-Rohdaten")
+        .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Telematik-Rohdaten")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -38,6 +38,13 @@ final class VehicleStore: ObservableObject {
     @Published var availableVehicles: [VehicleMappingDto] = []
     @Published var isLoadingVehicles = false
 
+    @Published var namedPlaces: [NamedPlace] = []
+    @Published var appearanceUpdate: AppearanceRelease?
+    @Published var activeAppearance: AppearanceRelease?
+    @Published var appearanceUpdateStatus: String?
+    var lastAppearanceCheck: Date?
+    var isCheckingAppearance = false
+    private var automaticRefreshActive = false
     @Published var notificationTripTarget: TripNotificationTarget?
     @Published var locationTariffs: [RememberedChargingTariff] = []
     @Published var isResolvingTripPlaces = false
@@ -77,7 +84,16 @@ final class VehicleStore: ObservableObject {
         }
 
         self.cachedVIN = UserDefaults.standard.string(forKey: StorageKeys.cachedVIN)
+        if let vin = self.cachedVIN {
+            self.lastRefreshAttempt = UserDefaults.standard.object(forKey: "i3cockpit.lastRefreshAttempt.\(vin)") as? Date
+        }
         self.cachedContainerId = UserDefaults.standard.string(forKey: StorageKeys.cachedContainerId)
+        let needsClosureMigration = UserDefaults.standard.integer(forKey: "i3cockpit.coreContainerSchema") < 2
+        if needsClosureMigration {
+            self.cachedContainerId = nil
+            UserDefaults.standard.removeObject(forKey: StorageKeys.cachedContainerId)
+            UserDefaults.standard.set(2, forKey: "i3cockpit.coreContainerSchema")
+        }
         self.clientIdInput = UserDefaults.standard.string(forKey: StorageKeys.savedClientId) ?? ""
 
         if let bData = UserDefaults.standard.data(forKey: StorageKeys.cachedBasicData) {
@@ -85,6 +101,14 @@ final class VehicleStore: ObservableObject {
         }
         if let sData = UserDefaults.standard.data(forKey: StorageKeys.snapshot) {
             self.snapshot = try? JSONDecoder().decode(VehicleSnapshot.self, from: sData)
+            if needsClosureMigration, self.snapshot?.isDemoData == false {
+                // Frühere Versionen verwendeten für fehlende Fensterdaten „geschlossen“.
+                self.snapshot?.allDoorsClosed = nil
+                self.snapshot?.allWindowsClosed = nil
+                if let migrated = try? JSONEncoder().encode(self.snapshot) {
+                    UserDefaults.standard.set(migrated, forKey: StorageKeys.snapshot)
+                }
+            }
         }
         if let cData = UserDefaults.standard.data(forKey: StorageKeys.charging),
            let sessions = try? JSONDecoder().decode([ChargingSessionItem].self, from: cData) {
@@ -103,10 +127,18 @@ final class VehicleStore: ObservableObject {
         if let basic = cachedBasicData {
             autoSelectI3VariantIfNeeded(from: basic)
         }
+        loadNamedPlaces()
+        loadAppearance()
         loadLocationTariffs()
         runtimeEvents = AppRuntimeLog.load()
         client.onRuntimeEvent = { [weak self] message in self?.logRuntime("API", message) }
-        client.canMakeQuotaCall = { [weak self] in (self?.remainingDailyQuota ?? 0) > 0 }
+        client.canMakeQuotaCall = { [weak self] in
+            guard let self else { return false }
+            if self.automaticRefreshActive {
+                return self.remainingDailyQuota > 5 && VehicleRefreshPolicy.allowsAutomatic(at: Date())
+            }
+            return self.remainingDailyQuota > 0
+        }
         logRuntime("App", "Start Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")")
         loadDiagnostics()
         TripNotificationService.shared.onClassification = { [weak self] id, vin, category in
@@ -270,6 +302,7 @@ final class VehicleStore: ObservableObject {
         costSessionToEdit = nil
         costPromptQueue = []
         cachedVIN = vin
+        lastRefreshAttempt = defaults.object(forKey: "i3cockpit.lastRefreshAttempt.\(vin)") as? Date
         client.diagnosticResponses = [:]
         loadDiagnostics()
         settings.automaticCapacityKWh = nil
@@ -283,7 +316,8 @@ final class VehicleStore: ObservableObject {
         cachedBasicData = nil
         vehicleImage = nil
         snapshot = nil
-        chargingSessions = []
+        chargingSessions = defaults.data(forKey: "i3cockpit.chargingArchive.\(vin)")
+            .flatMap { try? JSONDecoder().decode([ChargingSessionItem].self, from: $0) } ?? []
         trips = defaults.data(forKey: "i3cockpit.trips.vehicle.\(vin)")
             .flatMap { try? JSONDecoder().decode([RecordedTrip].self, from: $0) } ?? []
         for key in [StorageKeys.cachedBasicData, StorageKeys.snapshot, StorageKeys.charging, StorageKeys.trips] {
@@ -302,7 +336,8 @@ final class VehicleStore: ObservableObject {
 
     // MARK: - Fahrzeugdaten aktualisieren (extrem sparsam mit dem 50/Tag-Kontingent!)
 
-    func refreshVehicleData(forceMetadataReload: Bool = false, retryAfterUnauthorized: Bool = true) async {
+    func refreshVehicleData(forceMetadataReload: Bool = false, retryAfterUnauthorized: Bool = true, automatic: Bool = false) async {
+        if automatic && !VehicleRefreshPolicy.allowsAutomatic(at: Date()) { return }
         guard authSession != nil else {
             if snapshot?.isDemoData == true {
                 snapshot = DemoDataFactory.makeSnapshot(settings: settings)
@@ -315,8 +350,12 @@ final class VehicleStore: ObservableObject {
             errorMessage = BMWAPIError.quotaExceeded.localizedDescription
             return
         }
+        let previousAutomaticState = automaticRefreshActive
+        automaticRefreshActive = automatic
+        defer { automaticRefreshActive = previousAutomaticState }
         isRefreshing = true
         lastRefreshAttempt = Date()
+        if let vin = cachedVIN { UserDefaults.standard.set(lastRefreshAttempt, forKey: "i3cockpit.lastRefreshAttempt.\(vin)") }
         logRuntime("Aktualisierung", "Abruf gestartet; Restkontingent \(remainingDailyQuota)")
         errorMessage = nil
         defer { isRefreshing = false }
@@ -341,6 +380,10 @@ final class VehicleStore: ObservableObject {
                 changeVehicle(to: chosen.vin)
                 vin = chosen.vin
             }
+
+            // Auch eine erstmalig gefundene FIN erhält den gemeinsamen Abrufzeitstempel.
+            if lastRefreshAttempt == nil { lastRefreshAttempt = Date() }
+            UserDefaults.standard.set(lastRefreshAttempt, forKey: "i3cockpit.lastRefreshAttempt.\(vin)")
 
             // 2. Basisdaten einmalig laden & BMW i3 Variante automatisch erkennen
             if cachedBasicData == nil || forceMetadataReload || Date().timeIntervalSince(diagnostics.basicFetchedAt ?? .distantPast) >= 86400 {
@@ -399,7 +442,7 @@ final class VehicleStore: ObservableObject {
             }
 
             diagnostics.telematics.merge(telematics) { _, new in new }
-            if remainingDailyQuota >= 4 && (forceMetadataReload || Date().timeIntervalSince(diagnostics.lowVoltageFetchedAt ?? .distantPast) >= 3600) {
+            if remainingDailyQuota >= 8 && (forceMetadataReload || (VehicleRefreshPolicy.allowsAutomatic(at: Date()) && Date().timeIntervalSince(diagnostics.lowVoltageFetchedAt ?? .distantPast) >= 4 * 3600)) {
                 diagnostics.lowVoltageFetchedAt = Date()
                 let lowVoltageKeys = BMWDiagnosticCatalogue.descriptors.filter { $0.hasPrefix("vehicle.electricalSystem.battery.") }
                 if let voltageValues = try? await client.fetchDiagnosticBatch(vin: vin, descriptors: lowVoltageKeys,
@@ -411,19 +454,9 @@ final class VehicleStore: ObservableObject {
             captureDiagnosticResponses()
             updateAutomaticBatteryHealth()
 
-            // Optional beim Setup einmalig Reifendiagnose & Ladehistorie mitladen
-            var tyreSummary = snapshot?.isDemoData == false ? snapshot?.tireSummary : nil
-            var tyreOK = snapshot?.isDemoData == false ? (snapshot?.tireStatusOK ?? true) : true
-            if forceMetadataReload {
-                if let tyres = try? await client.fetchTyreDiagnosis(vin: vin, accessToken: token, onQuotaCall: { [weak self] in
-                    self?.recordQuotaCall()
-                }) {
-                    let parsed = Self.parseTyreSummary(tyres)
-                    tyreSummary = parsed.summary
-                    tyreOK = parsed.isOK
-                }
-            }
-
+            // Reifen werden nicht mehr automatisch abgefragt (kein Cockpit-Element).
+            let tyreSummary = snapshot?.isDemoData == false ? snapshot?.tireSummary : nil
+            let tyreOK = snapshot?.isDemoData == false ? (snapshot?.tireStatusOK ?? true) : true
             let previousRealSnapshot = (snapshot?.isDemoData == false) ? snapshot : nil
             let builtSnapshot = buildSnapshot(
                 vin: vin,
@@ -446,13 +479,17 @@ final class VehicleStore: ObservableObject {
             persistSnapshotAndLists()
             logRuntime("Aktualisierung", "Erfolgreich: \(telematics.count) Werte, Fahrzeugzeit \(builtSnapshot.lastVehicleTimestamp?.description ?? "fehlt"), km \(builtSnapshot.odometerKm.map { String($0) } ?? "fehlt"), Fahrten \(trips.count)")
 
-            // Historie beim Öffnen höchstens einmal pro Stunde prüfen, sowie nach Ladeende.
+            // Historie höchstens alle zwei Stunden, nach Ladeende frühestens nach 30 Min.
             let lastHistory = UserDefaults.standard.object(forKey: "i3cockpit.historyRefresh.\(vin)") as? Date ?? .distantPast
             let chargingEnded = previousRealSnapshot?.chargingState == .charging && builtSnapshot.chargingState != .charging
-            if forceMetadataReload || chargingEnded || Date().timeIntervalSince(lastHistory) >= 3600 {
+            if forceMetadataReload || (VehicleRefreshPolicy.allowsAutomatic(at: Date()) && remainingDailyQuota > 6 &&
+                ((chargingEnded && Date().timeIntervalSince(lastHistory) >= 1800) || Date().timeIntervalSince(lastHistory) >= 2 * 3600)) {
                 await loadChargingHistory()
             }
+        } catch BMWAPIError.quotaExceeded where automatic {
+            logRuntime("Automatik", "Weitere Abrufe wegen Zeitfenster oder Kontingentreserve gestoppt")
         } catch BMWAPIError.unauthorized {
+            if automatic && !VehicleRefreshPolicy.allowsAutomatic(at: Date()) { return }
             // Einmalig Token-Refresh erzwingen
             logRuntime("Fehler", "BMW-Abruf nicht autorisiert; Token-Erneuerung wird geprüft")
             if retryAfterUnauthorized, let currentSession = authSession, currentSession.isRefreshTokenValid {
@@ -463,7 +500,7 @@ final class VehicleStore: ObservableObject {
                     errorMessage = nil
                     isRefreshing = false
                     logRuntime("Aktualisierung", "Token erneuert; wiederhole Fahrzeugabruf einmalig")
-                    await refreshVehicleData(forceMetadataReload: forceMetadataReload, retryAfterUnauthorized: false)
+                    await refreshVehicleData(forceMetadataReload: forceMetadataReload, retryAfterUnauthorized: false, automatic: automatic)
                 } catch {
                     errorMessage = error.localizedDescription
                     logRuntime("Fehler", "Token-Erneuerung fehlgeschlagen")
@@ -591,9 +628,13 @@ final class VehicleStore: ObservableObject {
         defaults.set(Array(seen), forKey: seenKey)
         defaults.set(Array(pending), forKey: pendingKey)
         if let data = try? JSONEncoder().encode(records) { defaults.set(data, forKey: "i3cockpit.costs.\(vin)") }
-        chargingSessions = sessions.map { session in
+        let oldData = defaults.data(forKey: "i3cockpit.chargingArchive.\(vin)")
+        let archived = oldData.flatMap { try? JSONDecoder().decode([ChargingSessionItem].self, from: $0) } ?? chargingSessions
+        var merged = Dictionary(archived.map { ($0.costKey, $0) }, uniquingKeysWith: { _, new in new })
+        for session in sessions { merged[session.costKey] = session }
+        chargingSessions = merged.values.sorted { $0.startDate > $1.startDate }.map { session in
             var updated = session
-            updated.costOverride = records[session.costKey]
+            updated.costOverride = records[session.costKey] ?? session.costOverride
             return updated
         }
         costPromptQueue = chargingSessions.filter { pending.contains($0.costKey) }
@@ -743,17 +784,9 @@ final class VehicleStore: ObservableObject {
         let alt = telematics["vehicle.cabin.infotainment.navigation.currentLocation.altitude"]?.doubleValue
 
         // Verriegelung & Klappen
-        let doorStatusRaw = telematics["vehicle.cabin.door.status"]?.cleanString
-        let isLocked: Bool?
-        if let upper = doorStatusRaw?.uppercased() {
-            if upper.contains("LOCKED") || upper.contains("SECURED") {
-                isLocked = !upper.contains("UNLOCKED")
-            } else {
-                isLocked = nil
-            }
-        } else {
-            isLocked = nil
-        }
+        let doorStatusRaw = telematics["vehicle.cabin.door.lock.status"]?.cleanString
+            ?? telematics["vehicle.cabin.door.status"]?.cleanString
+        let isLocked = VehicleClosureStates.locked(doorStatusRaw)
 
         var openItems: [String] = []
         if let trunk = telematics["vehicle.body.trunk.door.isOpen"]?.cleanString?.uppercased(),
@@ -798,8 +831,20 @@ final class VehicleStore: ObservableObject {
             altitudeM: alt,
             isLocked: isLocked,
             lockRawText: doorStatusRaw,
-            allDoorsClosed: openItems.isEmpty,
-            allWindowsClosed: true,
+            allDoorsClosed: openItems.isEmpty ? VehicleClosureStates.allClosed(values: [
+                telematics["vehicle.cabin.door.row1.driver.isOpen"]?.cleanString,
+                telematics["vehicle.cabin.door.row1.passenger.isOpen"]?.cleanString,
+                telematics["vehicle.cabin.door.row2.driver.isOpen"]?.cleanString,
+                telematics["vehicle.cabin.door.row2.passenger.isOpen"]?.cleanString,
+                telematics["vehicle.body.trunk.door.isOpen"]?.cleanString,
+                telematics["vehicle.body.hood.isOpen"]?.cleanString
+            ]) : false,
+            allWindowsClosed: VehicleClosureStates.allClosed(values: [
+                telematics["vehicle.cabin.window.row1.driver.status"]?.cleanString,
+                telematics["vehicle.cabin.window.row1.passenger.status"]?.cleanString,
+                telematics["vehicle.cabin.window.row2.driver.status"]?.cleanString,
+                telematics["vehicle.cabin.window.row2.passenger.status"]?.cleanString
+            ]),
             openItems: openItems,
             tirePressuresBar: [:],
             tireSummary: tyreSummary,
@@ -894,6 +939,9 @@ final class VehicleStore: ObservableObject {
         }
         if let cData = try? JSONEncoder().encode(chargingSessions) {
             UserDefaults.standard.set(cData, forKey: StorageKeys.charging)
+            if let vin = cachedVIN, snapshot?.isDemoData != true {
+                UserDefaults.standard.set(cData, forKey: "i3cockpit.chargingArchive.\(vin)")
+            }
         }
         if let tData = try? JSONEncoder().encode(trips) {
             UserDefaults.standard.set(tData, forKey: StorageKeys.trips)

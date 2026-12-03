@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct TripClassificationButtons: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
     let ids: Set<UUID>
 
@@ -25,6 +26,7 @@ struct TripClassificationButtons: View {
 }
 
 struct TripLogSettingsView: View {
+    @Environment(\.appTheme) private var theme
     @State private var notificationStatus: String?
     var body: some View {
         Form {
@@ -44,6 +46,6 @@ struct TripLogSettingsView: View {
                 Text("Aufeinanderfolgende, als privat markierte Fahrten desselben Tages werden bei passenden Kilometerständen gruppiert. Geschäftliche und ungeklärte Fahrten unterbrechen die Tagesgruppe. Geschäftliches wird nur manuell zusammengefasst. Originale bleiben erhalten.")
                     .font(.caption)
             }
-        }.navigationTitle("Fahrtenbuch-Einstellungen").navigationBarTitleDisplayMode(.inline)
+        }.scrollContentBackground(.hidden).background(theme.background).navigationTitle("Fahrtenbuch-Einstellungen").navigationBarTitleDisplayMode(.inline)
     }
 }

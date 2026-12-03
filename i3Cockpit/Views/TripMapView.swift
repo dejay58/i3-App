@@ -10,6 +10,8 @@ private struct TripMapPoint: Identifiable {
 }
 
 struct TripPlacesMapLink: View {
+    @Environment(\.appTheme) private var theme
+    @EnvironmentObject private var store: VehicleStore
     let group: TripLogGroup
     var body: some View {
         NavigationLink {
@@ -17,8 +19,9 @@ struct TripPlacesMapLink: View {
         } label: {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Abfahrt: \(group.first.startPlace ?? "Ort nicht geliefert")")
-                    Text("Ankunft: \(group.last.destination ?? "Ort nicht geliefert")")
+                    Text(store.routeSummary(for: group)).fontWeight(.semibold)
+                    Text("Abfahrt: \(store.placeName(coordinate: group.first.resolvedStartCoordinate, fallback: group.first.startPlace))")
+                    Text("Ankunft: \(store.placeName(coordinate: group.last.resolvedEndCoordinate, fallback: group.last.destination))")
                 }.font(.caption)
                 Spacer()
                 Image(systemName: "map.fill")
@@ -28,16 +31,21 @@ struct TripPlacesMapLink: View {
 }
 
 struct TripMapView: View {
+    @Environment(\.appTheme) private var theme
+    @EnvironmentObject private var store: VehicleStore
     let trips: [RecordedTrip]
     private var sorted: [RecordedTrip] { trips.sorted { $0.startTime < $1.startTime } }
     private var points: [TripMapPoint] {
         guard let first = sorted.first, let last = sorted.last else { return [] }
         var points: [TripMapPoint] = []
         if let point = first.resolvedStartCoordinate, point.isValid {
-            points.append(TripMapPoint(id: "start", label: first.startPlace ?? "Abfahrt", point: point, isStart: true))
+            points.append(TripMapPoint(id: "start", label: store.placeName(coordinate: point, fallback: first.startPlace), point: point, isStart: true))
         }
         if let point = last.resolvedEndCoordinate, point.isValid {
-            points.append(TripMapPoint(id: "end", label: last.destination ?? "Ankunft", point: point, isStart: false))
+            points.append(TripMapPoint(id: "end", label: store.placeName(coordinate: point, fallback: last.destination), point: point, isStart: false))
+        }
+        if let route = TripRouteSummary.make(entries: sorted, places: store.namedPlaces), let point = route.viaCoordinate {
+            points.append(TripMapPoint(id: "via", label: route.via ?? "Zwischenpunkt", point: point, isStart: false))
         }
         return points
     }
@@ -48,15 +56,18 @@ struct TripMapView: View {
             } else {
                 Map(initialPosition: .automatic) {
                     ForEach(points) { point in
-                        Marker(point.isStart ? "Abfahrt: \(point.label)" : "Ankunft: \(point.label)", coordinate: point.coordinate)
+                        Marker("\(point.id == "via" ? "Zwischenpunkt" : (point.isStart ? "Abfahrt" : "Ankunft")): \(point.label)", coordinate: point.coordinate)
                             .tint(point.isStart ? Color.green : Color.red)
                     }
                 }
                 .mapControls { MapCompass(); MapScaleView() }
                 List(points) { point in
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(point.isStart ? "Abfahrt" : "Ankunft").font(.caption.weight(.semibold))
+                        Text(point.id == "via" ? "Zwischenpunkt" : (point.isStart ? "Abfahrt" : "Ankunft")).font(.caption.weight(.semibold))
                         Text(point.label)
+                        NavigationLink("Eigenen Namen vergeben, z. B. Zu Hause") {
+                            NamedPlaceEditor(point: point.point, existing: PlaceNaming.match(point.point, places: store.namedPlaces))
+                        }
                         Button("In Apple Karten öffnen") {
                             let item = MKMapItem(placemark: MKPlacemark(coordinate: point.coordinate))
                             item.name = point.label
@@ -68,6 +79,6 @@ struct TripMapView: View {
             Text("BMW-Positionen an den Abrufgrenzen – keine aufgezeichnete Fahrstrecke. Manuelle Ortsnamen verschieben die BMW-Markierungen nicht. Ortsauflösung und Kartendarstellung verwenden Apple-Dienste.")
                 .font(.caption2).foregroundStyle(.secondary).padding(10)
         }
-        .navigationTitle("Abfahrt & Ankunft").navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Abfahrt & Ankunft").navigationBarTitleDisplayMode(.inline)
     }
 }

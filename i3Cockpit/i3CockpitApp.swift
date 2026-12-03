@@ -9,12 +9,16 @@ struct i3CockpitApp: App {
         WindowGroup {
             MainTabView()
                 .environmentObject(store)
-                .preferredColorScheme(store.settings.forceDarkAppearance ? .dark : nil)
+                .environment(\.appTheme, AppVisualTheme(design: store.design, accentHex: store.activeAppearance?.accentHex))
+                .preferredColorScheme(store.design == .paper ? .light : ((store.design == .instrument || store.settings.forceDarkAppearance) ? .dark : nil))
                 .task(id: scenePhase) {
                     guard scenePhase == .active else { return }
+                    async let appearanceCheck: Void = store.checkAppearanceUpdate(onActivation: true)
                     await store.refreshAutomaticallyIfDue(onActivation: true)
+                    await appearanceCheck
                     while !Task.isCancelled {
                         await store.refreshAutomaticallyIfDue()
+                        await store.checkAppearanceUpdate()
                         do { try await Task.sleep(nanoseconds: 30_000_000_000) }
                         catch { break }
                     }

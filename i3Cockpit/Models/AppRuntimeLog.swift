@@ -23,16 +23,25 @@ enum AppRuntimeLog {
 }
 
 enum VehicleRefreshPolicy {
-    static func interval(remainingQuota: Int) -> TimeInterval {
-        if remainingQuota >= 20 { return 5 * 60 }
-        if remainingQuota >= 10 { return 15 * 60 }
-        return 30 * 60
+    static var viennaCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Vienna")!
+        return calendar
     }
+    static func allowsAutomatic(at date: Date) -> Bool {
+        let hour = viennaCalendar.component(.hour, from: date)
+        return hour >= 8 && hour < 20
+    }
+    static func nextBackgroundDate(after now: Date) -> Date {
+        let earliest = now.addingTimeInterval(3600)
+        if allowsAutomatic(at: earliest) { return earliest }
+        return viennaCalendar.nextDate(after: earliest, matching: DateComponents(hour: 8, minute: 0), matchingPolicy: .nextTime) ?? earliest
+    }
+    static func interval(remainingQuota: Int) -> TimeInterval { 30 * 60 }
     static func isDue(lastAttempt: Date?, lastSuccess: Date?, now: Date, remainingQuota: Int, onActivation: Bool) -> Bool {
-        guard remainingQuota > 3 else { return false }
+        guard remainingQuota > 5, allowsAutomatic(at: now) else { return false }
         let last = max(lastAttempt ?? .distantPast, lastSuccess ?? .distantPast)
-        let delay = onActivation ? min(60, interval(remainingQuota: remainingQuota)) : interval(remainingQuota: remainingQuota)
-        return now.timeIntervalSince(last) >= delay
+        return now.timeIntervalSince(last) >= interval(remainingQuota: remainingQuota)
     }
 }
 

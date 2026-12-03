@@ -1,7 +1,9 @@
 import SwiftUI
 
 struct MainTabView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
+    @Environment(\.openURL) private var openURL
     @State private var selectedTab: Int = 0
 
     var body: some View {
@@ -49,7 +51,17 @@ struct MainTabView: View {
             else { store.showNextCostPrompt() }
         }
         .onAppear { if store.notificationTripTarget != nil { selectedTab = 2 } }
-        .tint(.cyan)
+        .tint(theme.accent)
+        .font(theme.bodyFont)
+        .alert(store.appearanceUpdate.map { store.appearanceNeedsBuild($0) ? "Neue App-Version" : "Konfigurationsupdate verfügbar" } ?? "Update",
+               isPresented: Binding(get: { store.appearanceUpdate != nil }, set: { if !$0 { store.appearanceUpdate = nil } })) {
+            if let release = store.appearanceUpdate, store.appearanceNeedsBuild(release) {
+                Button("TestFlight öffnen") { openURL(URL(string: "itms-beta://")!); store.appearanceUpdate = nil }
+            } else { Button("Übernehmen") { store.applyAppearanceUpdate() } }
+            Button("Später", role: .cancel) { store.appearanceUpdate = nil }
+        } message: {
+            Text((store.appearanceUpdate?.notes ?? []).map { "• " + $0 }.joined(separator: "\n"))
+        }
         .sheet(item: $store.costSessionToEdit, onDismiss: { store.showNextCostPrompt() }) { session in
             ChargingCostEditor(session: session)
                 .environmentObject(store)

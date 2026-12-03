@@ -43,11 +43,11 @@ for key in ["beganAt", "endedAt", "classification", "boundsConfirmed", "autoGrou
 let decoded = try decoder.decode(RecordedTrip.self, from: JSONSerialization.data(withJSONObject: legacy))
 expect(decoded.category == .unclassified, "Legacy trips migrate without lost data")
 
-let now = Date()
+let now = ISO8601DateFormatter().date(from: "2026-12-02T11:00:00Z")!
 expect(VehicleRefreshPolicy.isDue(lastAttempt: nil, lastSuccess: nil, now: now, remainingQuota: 40, onActivation: false), "Initial automatic fetch")
 expect(!VehicleRefreshPolicy.isDue(lastAttempt: now, lastSuccess: nil, now: now, remainingQuota: 40, onActivation: false), "No foreground request storm")
-expect(VehicleRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-301), lastSuccess: now.addingTimeInterval(-301), now: now, remainingQuota: 40, onActivation: false), "Foreground refresh after five minutes")
-expect(VehicleRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-61), lastSuccess: now.addingTimeInterval(-61), now: now, remainingQuota: 40, onActivation: true), "Foreground activation refresh after sixty seconds")
+expect(!VehicleRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-301), lastSuccess: now.addingTimeInterval(-301), now: now, remainingQuota: 40, onActivation: false), "No automatic refresh after only five minutes")
+expect(!VehicleRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-61), lastSuccess: now.addingTimeInterval(-61), now: now, remainingQuota: 40, onActivation: true), "Reopening does not bypass thirty-minute interval")
 expect(!VehicleRefreshPolicy.isDue(lastAttempt: nil, lastSuccess: nil, now: now, remainingQuota: 3, onActivation: true), "Reserve protects daily quota")
 expect(AppRuntimeLog.redact("Bearer abc123").contains("[redacted]"), "Log redacts bearer credentials")
 
@@ -79,4 +79,45 @@ expect(!TripNotificationDecision.shouldOpen(action: "dismiss", isDefaultTap: fal
 expect(!TripNotificationDecision.shouldOpen(action: "unknown-action", isDefaultTap: false), "Unknown notification action ignored")
 let targetID = UUID()
 expect(TripNotificationTarget(tripID: targetID, vin: "vehicle-a").id != TripNotificationTarget(tripID: targetID, vin: "vehicle-b").id, "Trip navigation identity includes vehicle")
+
+
+func instant(_ value: String) -> Date { ISO8601DateFormatter().date(from: value)! }
+expect(VehicleRefreshPolicy.allowsAutomatic(at: instant("2026-12-02T07:00:00Z")), "Automatic window opens 08:00 Vienna")
+expect(!VehicleRefreshPolicy.allowsAutomatic(at: instant("2026-12-02T06:59:59Z")), "No automatic requests before 08:00 Vienna")
+expect(!VehicleRefreshPolicy.allowsAutomatic(at: instant("2026-12-02T19:00:00Z")), "No automatic requests at or after 20:00 Vienna")
+expect(VehicleRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-1801), lastSuccess: now.addingTimeInterval(-1801), now: now, remainingQuota: 40, onActivation: true), "Thirty-minute interval works on reopening")
+expect(!VehicleRefreshPolicy.isDue(lastAttempt: nil, lastSuccess: nil, now: now, remainingQuota: 5, onActivation: false), "Five requests reserved for manual use")
+let nextMorning = VehicleRefreshPolicy.nextBackgroundDate(after: instant("2026-12-02T18:30:00Z"))
+expect(VehicleRefreshPolicy.viennaCalendar.component(.hour, from: nextMorning) == 8, "Background attempt moves to next morning outside window")
+let home = GeoCoordinate(latitude: 47.116, longitude: 15.338)
+let cityPoint = GeoCoordinate(latitude: 47.071, longitude: 15.439)
+var outward = trip(0, .personal, 100), returnTrip = trip(2, .personal, 110)
+outward.startCoordinate = home; outward.endCoordinate = cityPoint; outward.startPlace = "8111 Judendorf, Hausweg 1"; outward.destination = "8010 Graz, Hauptplatz 1"
+returnTrip.startCoordinate = cityPoint; returnTrip.endCoordinate = GeoCoordinate(latitude: 47.1161, longitude: 15.338); returnTrip.startPlace = "8010 Graz, Hauptplatz 1"; returnTrip.destination = "8111 Judendorf, Hausweg 3"
+expect(TripRouteSummary.make(entries: [outward, returnTrip], places: [])?.text == "Judendorf – Graz – Judendorf", "Round trip shows farthest known waypoint")
+let named = NamedPlace(id: UUID(), name: "Zu Hause", coordinate: home)
+expect(PlaceNaming.match(returnTrip.endCoordinate, places: [named])?.name == "Zu Hause", "House-number drift within 100m uses custom name")
+expect(PlaceNaming.match(cityPoint, places: [named]) == nil, "Custom name not applied outside radius")
+expect(TripRouteSummary.make(entries: [outward, returnTrip], places: [named])?.text == "Zu Hause – Graz – Zu Hause", "Custom names apply to grouped round trip")
+expect(VehicleClosureStates.allClosed(values: [nil, nil]) == nil, "Missing door data does not mean closed")
+expect(VehicleClosureStates.allClosed(values: ["CLOSED", "OPEN"]) == false, "Open window preserved")
+expect(VehicleClosureStates.allClosed(values: ["FALSE", "FALSE"]) == true, "Explicit closed flags accepted")
+var release = AppearanceRelease(schemaVersion: 1, revision: 2, minimumBuildVersion: "1.2.0", notes: ["Neues Design"], accentHex: "#abcdef", defaultDesign: .paper)
+expect(release.isValid, "Whitelisted appearance configuration accepted")
+release.accentHex = "javascript:invalid"
+expect(!release.isValid, "Arbitrary configuration payload rejected")
+expect(ChargePeriod.currentMonth.start(now: instant("2026-12-15T12:00:00Z"), calendar: VehicleRefreshPolicy.viennaCalendar) == instant("2026-11-30T23:00:00Z"), "Month period follows local calendar")
+expect(VehicleClosureStates.locked("UNSECURED") == false, "Unsecured never mistaken for secured")
+expect(VehicleClosureStates.locked("UNLOCKED") == false, "Unlocked state is honest")
+expect(VehicleClosureStates.locked("UNKNOWN") == nil, "Unknown locking state remains unknown")
+expect(VehicleRefreshPolicy.allowsAutomatic(at: instant("2026-06-02T06:00:00Z")), "Summer time uses Vienna daylight offset")
+expect(!VehicleRefreshPolicy.allowsAutomatic(at: instant("2026-06-02T18:00:00Z")), "Summer automatic window closes at local 20:00")
+var legacySettings = try JSONSerialization.jsonObject(with: encoder.encode(settings)) as! [String: Any]
+legacySettings.removeValue(forKey: "appDesign")
+let migratedSettings = try decoder.decode(UserSettings.self, from: JSONSerialization.data(withJSONObject: legacySettings))
+expect(migratedSettings.appDesign == nil, "Old settings migrate without design field")
+var legacySnapshot = try JSONSerialization.jsonObject(with: encoder.encode(DemoDataFactory.makeSnapshot(settings: settings))) as! [String: Any]
+legacySnapshot.removeValue(forKey: "allDoorsClosed"); legacySnapshot.removeValue(forKey: "allWindowsClosed")
+let migratedSnapshot = try decoder.decode(VehicleSnapshot.self, from: JSONSerialization.data(withJSONObject: legacySnapshot))
+expect(migratedSnapshot.allDoorsClosed == nil && migratedSnapshot.allWindowsClosed == nil, "Missing closure telemetry stays unknown after decoding")
 print("ALL MODEL CHECKS PASSED")

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct NotificationTripDetailView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
     let target: TripNotificationTarget
     @State private var trip: RecordedTrip?
@@ -38,7 +39,7 @@ struct NotificationTripDetailView: View {
                 ContentUnavailableView("Fahrt nicht gefunden", systemImage: "car.rear", description: Text("Der Eintrag dieser Mitteilung ist auf diesem iPhone nicht mehr vorhanden. Es wird keine andere Fahrt ersatzweise geöffnet oder geändert."))
             }
         }
-        .navigationTitle("Fahrt aus Mitteilung")
+        .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Fahrt aus Mitteilung")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: target.id) { reload() }
         .onChange(of: store.trips) { _, _ in reload() }

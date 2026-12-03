@@ -132,6 +132,7 @@ struct UserSettings: Codable, Equatable {
     var acPricePerKWh: Double = 0.28
     var dcPricePerKWh: Double = 0.59
     var forceDarkAppearance: Bool = true
+    var appDesign: AppDesign? = nil
 
     var effectiveNetCapacityKWh: Double {
         if let custom = customBattKapaMaxKWh, custom > 8.0, custom <= effectiveBattery.grossKWh {

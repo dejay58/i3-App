@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "minimumBuildVersion": "1.2.0",
+  "notes": [
+    "Sparsame Abrufe: automatisch nur 08–20 Uhr und frühestens alle 30 Minuten.",
+    "Eigene Ortsnamen mit 100-m-Radius und Rundfahrt-Zusammenfassungen.",
+    "Zwei zusätzliche Designs und umschaltbare Ladestatistik."
+  ],
+  "accentHex": "#28C8ED",
+  "defaultDesign": "classic"
+}

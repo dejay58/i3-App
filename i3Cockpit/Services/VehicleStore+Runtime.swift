@@ -13,7 +13,7 @@ extension VehicleStore {
         guard VehicleRefreshPolicy.isDue(lastAttempt: lastRefreshAttempt, lastSuccess: snapshot?.isDemoData == true ? nil : snapshot?.fetchedAt,
                 now: Date(), remainingQuota: remainingDailyQuota, onActivation: onActivation) else { return }
         logRuntime("Automatik", onActivation ? "Aktivierung: Aktualisierung fällig" : "Vordergrund-Timer: Aktualisierung fällig")
-        await refreshVehicleData()
+        await refreshVehicleData(automatic: true)
     }
 
     func runtimeLogData() throws -> Data {

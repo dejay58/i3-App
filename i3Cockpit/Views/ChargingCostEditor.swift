@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ChargingCostEditor: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
     let session: ChargingSessionItem
     @State private var rememberLocation = true
@@ -92,7 +93,7 @@ struct ChargingCostEditor: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
-            .navigationTitle("Ladekosten")
+            .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Ladekosten")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

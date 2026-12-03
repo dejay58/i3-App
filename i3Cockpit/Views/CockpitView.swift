@@ -3,6 +3,7 @@ import MapKit
 import UIKit
 
 struct CockpitView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
     @Environment(\.openURL) private var openURL
     let switchToSetupTab: () -> Void
@@ -19,16 +20,18 @@ struct CockpitView: View {
                         errorBanner(text: error)
                     }
 
+                    if store.isConnectedToBMW { dailyQuotaCard }
                     if let snap = store.snapshot {
                         vehicleHeaderCard(snap)
-                        socAndRangeHeroCard(snap)
+                        if store.design == .classic { socAndRangeHeroCard(snap) }
+                        else { alternativeHero(snap) }
                         statusGrid(snap)
 
                         if let lat = snap.latitude, let lon = snap.longitude {
                             locationMapCard(latitude: lat, longitude: lon, altitude: snap.altitudeM)
                         }
 
-                        remoteClimateShortcutCard(snap)
+
                     } else {
                         ContentUnavailableView(
                             "Noch keine Fahrzeugdaten",
@@ -40,8 +43,8 @@ struct CockpitView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("i3 Cockpit")
+            .background(theme.background)
+            .scrollContentBackground(.hidden).background(theme.background).navigationTitle("i3 Cockpit")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -74,7 +77,7 @@ struct CockpitView: View {
         HStack(spacing: 4) {
             Image(systemName: store.isConnectedToBMW ? "antenna.radiowaves.left.and.right" : "sparkles")
                 .font(.caption2)
-                .foregroundStyle(store.isConnectedToBMW ? .cyan : .orange)
+                .foregroundStyle(store.isConnectedToBMW ? theme.accent : .orange)
             if store.isConnectedToBMW {
                 Text("\(store.remainingDailyQuota)/50 frei")
                     .font(.caption2.weight(.semibold))
@@ -90,12 +93,66 @@ struct CockpitView: View {
         .background(.ultraThinMaterial, in: Capsule())
     }
 
+    private var dailyQuotaCard: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { _ in
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Label("Heute noch", systemImage: "antenna.radiowaves.left.and.right")
+                    Spacer()
+                    Text("\(store.remainingDailyQuota) von 50 Abrufen").fontWeight(.bold).monospacedDigit()
+                }
+                ProgressView(value: Double(store.remainingDailyQuota), total: 50).tint(theme.accent)
+                Text("Automatisch 08–20 Uhr · mindestens 30 Min. Abstand")
+                    .font(.caption2).foregroundStyle(.secondary)
+                Text("Lokaler Zähler dieser App · BMW-Kontingent nach UTC-Tag")
+                    .font(.caption2).foregroundStyle(.secondary)
+                Text("Hintergrund: frühestens stündlich, Ausführung durch iOS nicht garantiert.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }.padding(14)
+                .background(theme.card, in: RoundedRectangle(cornerRadius: theme.cardRadius))
+        }
+    }
+
+    private func alternativeHero(_ snap: VehicleSnapshot) -> some View {
+        let range = Int((snap.remainingEnergyKWh(using: store.settings) / max(5, store.rangeConsumption) * 100).rounded())
+        return VStack(alignment: .leading, spacing: 18) {
+            Text(store.design == .paper ? "Bereit für den nächsten Weg." : "ENERGY / RANGE")
+                .font(store.design == .paper ? .system(.title2, design: .serif) : .system(.headline, design: .monospaced))
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(Int(snap.socPercent)) %").font(.system(size: 48, weight: .bold, design: store.design == .paper ? .serif : .monospaced))
+                Spacer()
+                VStack(alignment: .trailing) {
+                    Text("\(range) km").font(.system(size: 30, weight: .semibold, design: .monospaced))
+                    Text("realistisch · geschätzt").font(.caption)
+                }
+            }
+            ProgressView(value: max(0, min(100, snap.socPercent)), total: 100).scaleEffect(y: store.design == .instrument ? 3 : 1)
+            HStack {
+                Label(snap.chargingState.titleDE, systemImage: snap.chargingState.sfSymbol)
+                Spacer()
+                Toggle(isOn: $store.settings.winterAdjustmentActive) { Image(systemName: "snowflake") }.toggleStyle(.button)
+            }.font(.caption)
+            HStack {
+                Text(String(format: store.hasLastTripConsumption ? "Letzte Fahrt ≈ %.1f kWh/100 km" : "Ersatzwert: %.1f kWh/100 km", store.rangeConsumption))
+                Spacer()
+                if let kombi = snap.kombiRangeKm { Text("BMW: \(Int(kombi)) km") }
+            }.font(.caption2).foregroundStyle(.secondary)
+            if snap.chargingState == .charging {
+                HStack {
+                    if let power = snap.chargingPowerKW { Text(String(format: "%.1f kW", power)) }
+                    if let minutes = snap.remainingChargingMinutes { Text("Noch " + Self.formatMinutes(minutes)) }
+                }.font(.subheadline)
+            }
+        }.padding(22)
+            .background(theme.card, in: RoundedRectangle(cornerRadius: theme.cardRadius))
+    }
+
     // MARK: - Banner
 
     private func infoBanner(text: String, isDemo: Bool) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: isDemo ? "wand.and.stars" : "checkmark.seal.fill")
-                .foregroundStyle(isDemo ? .orange : .cyan)
+                .foregroundStyle(isDemo ? .orange : theme.accent)
                 .font(.title3)
 
             Text(text)
@@ -109,11 +166,11 @@ struct CockpitView: View {
                 }
                 .font(.footnote.weight(.bold))
                 .buttonStyle(.borderedProminent)
-                .tint(.cyan)
+                .tint(theme.accent)
             }
         }
         .padding(12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(theme.card, in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
     }
 
     private func errorBanner(text: String) -> some View {
@@ -126,7 +183,7 @@ struct CockpitView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(12)
-        .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
     }
 
     // MARK: - Fahrzeug-Kopfbereich
@@ -135,22 +192,17 @@ struct CockpitView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(snap.modelLabel)
+                    Text("BMW i3")
                         .font(.title3.weight(.bold))
 
-                    if let color = snap.colorLabel, !color.isEmpty {
-                        Text(color)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
 
                     HStack(spacing: 8) {
                         Text(snap.isDemoData ? "DEMO-FIN" : Self.maskedVIN(snap.vin))
                             .font(.caption2.monospaced())
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(Color.cyan.opacity(0.15), in: Capsule())
-                            .foregroundStyle(.cyan)
+                            .background(theme.accent.opacity(0.15), in: Capsule())
+                            .foregroundStyle(theme.accent)
 
                         if let ts = snap.lastVehicleTimestamp {
                             Text("Auto: \(ts.formatted(.relative(presentation: .named)))")
@@ -170,10 +222,10 @@ struct CockpitView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 } else {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
                             .fill(
                                 LinearGradient(
-                                    colors: [Color.cyan.opacity(0.22), Color.blue.opacity(0.12)],
+                                    colors: [theme.accent.opacity(0.22), theme.secondaryAccent.opacity(0.12)],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 )
@@ -181,19 +233,19 @@ struct CockpitView: View {
                             .frame(width: 84, height: 60)
                         Image(systemName: "bolt.car.fill")
                             .font(.system(size: 28))
-                            .foregroundStyle(.cyan)
+                            .foregroundStyle(theme.accent)
                     }
                 }
             }
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(theme.card, in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
     }
 
     // MARK: - Hero Card: Akkustand, Ladestatus & Echte Reichweite vs. BMW-Kombi
 
     private func socAndRangeHeroCard(_ snap: VehicleSnapshot) -> some View {
-        let realRange = snap.estimatedRealRangeKm(using: store.settings)
+        let realRange = Int((snap.remainingEnergyKWh(using: store.settings) / max(5, store.rangeConsumption) * 100).rounded())
         let remainingKWh = snap.remainingEnergyKWh(using: store.settings)
         let progress = max(0.0, min(1.0, snap.socPercent / 100.0))
 
@@ -202,13 +254,13 @@ struct CockpitView: View {
                 // Kreisförmige SoC-Anzeige im BMW-i-Stil
                 ZStack {
                     Circle()
-                        .stroke(Color.cyan.opacity(0.16), lineWidth: 14)
+                        .stroke(theme.accent.opacity(0.16), lineWidth: 14)
 
                     Circle()
                         .trim(from: 0, to: progress)
                         .stroke(
                             AngularGradient(
-                                colors: [Color.blue, Color.cyan, Color.mint],
+                                colors: [theme.secondaryAccent, theme.accent, Color.mint],
                                 center: .center
                             ),
                             style: StrokeStyle(lineWidth: 14, lineCap: .round)
@@ -231,7 +283,7 @@ struct CockpitView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("REALISTISCHE REICHWEITE")
                             .font(.caption2.weight(.bold))
-                            .foregroundStyle(.cyan)
+                            .foregroundStyle(theme.accent)
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text("\(realRange)")
                                 .font(.system(size: 34, weight: .bold, design: .rounded))
@@ -239,7 +291,7 @@ struct CockpitView: View {
                                 .font(.headline)
                                 .foregroundStyle(.secondary)
                         }
-                        Text(String(format: "Basis: %.1f kWh/100 km", store.settings.effectiveConsumptionKWhPer100Km))
+                        Text(String(format: store.hasLastTripConsumption ? "Letzte Fahrt ≈ %.1f kWh/100 km" : "Ersatzwert: %.1f kWh/100 km", store.rangeConsumption))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -266,11 +318,11 @@ struct CockpitView: View {
                         Toggle(isOn: $store.settings.winterAdjustmentActive) {
                             Image(systemName: "snowflake")
                                 .font(.subheadline)
-                                .foregroundStyle(store.settings.winterAdjustmentActive ? .cyan : .secondary)
+                                .foregroundStyle(store.settings.winterAdjustmentActive ? theme.accent : .secondary)
                         }
                         .toggleStyle(.button)
                         .buttonBorderShape(.capsule)
-                        .tint(.cyan)
+                        .tint(theme.accent)
                     }
                 }
             }
@@ -278,7 +330,7 @@ struct CockpitView: View {
             // Ladestatus-Leiste
             HStack(spacing: 10) {
                 Image(systemName: snap.chargingState.sfSymbol)
-                    .foregroundStyle(snap.chargingState == .charging ? .green : .cyan)
+                    .foregroundStyle(snap.chargingState == .charging ? .green : theme.accent)
 
                 Text(snap.chargingState.titleDE)
                     .font(.subheadline.weight(.semibold))
@@ -296,77 +348,30 @@ struct CockpitView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                } else if let target = snap.targetSocPercent {
-                    Text("Ziel: \(Int(target)) %")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(
-                (snap.chargingState == .charging ? Color.green.opacity(0.14) : Color.cyan.opacity(0.10)),
+                (snap.chargingState == .charging ? Color.green.opacity(0.14) : theme.accent.opacity(0.10)),
                 in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
         }
         .padding(18)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(theme.card, in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
     }
 
     // MARK: - 2x2 Status-Kacheln
 
     private func statusGrid(_ snap: VehicleSnapshot) -> some View {
-        let columns = [
-            GridItem(.flexible(), spacing: 12),
-            GridItem(.flexible(), spacing: 12)
-        ]
-
-        return LazyVGrid(columns: columns, spacing: 12) {
-            // 1. Türen & Verriegelung
-            statusTile(
-                icon: (snap.isLocked == false || !snap.openItems.isEmpty) ? "lock.open.fill" : "lock.shield.fill",
-                iconColor: (snap.isLocked == false || !snap.openItems.isEmpty) ? .orange : .green,
-                title: "Sicherheit",
-                primary: snap.openItems.first ?? (snap.isLocked == true ? "Verriegelt" : (snap.isLocked == false ? "Entriegelt" : "Geschlossen")),
-                secondary: snap.allDoorsClosed ? "Klappen geschlossen" : snap.openItems.joined(separator: ", ")
-            )
-
-            // 2. Kilometerstand
-            statusTile(
-                icon: "speedometer",
-                iconColor: .cyan,
-                title: "Kilometerstand",
-                primary: snap.odometerKm != nil ? "\(Self.formatInt(Int(snap.odometerKm ?? 0))) km" : "– km",
-                secondary: store.settings.variant.displayName
-            )
-
-            // 3. Reifendruck / Reifendiagnose
-            statusTile(
-                icon: snap.tireStatusOK ? "dial.medium.fill" : "exclamationmark.tirepressure",
-                iconColor: snap.tireStatusOK ? .cyan : .red,
-                title: "Reifen",
-                primary: tirePrimaryText(snap),
-                secondary: snap.tireSummary ?? "Soll i3: ~2,3 / 2,8 bar"
-            )
-
-            // 4. REx-Tank oder Lade-Einstellung
-            if store.settings.variant.hasRangeExtender {
-                statusTile(
-                    icon: "fuelpump.fill",
-                    iconColor: .orange,
-                    title: "Range Extender",
-                    primary: snap.rexFuelPercent != nil ? "\(Int(snap.rexFuelPercent ?? 0)) % Benzin" : "9,0 L Tank",
-                    secondary: snap.rexRangeKm != nil ? "+\(Int(snap.rexRangeKm ?? 0)) km REx" : "REx-Profil aktiv"
-                )
-            } else {
-                statusTile(
-                    icon: "bolt.badge.clock.fill",
-                    iconColor: .mint,
-                    title: "Lade-Setup",
-                    primary: snap.targetSocPercent != nil ? "Ladeziel \(Int(snap.targetSocPercent ?? 100)) %" : "Max. 11 kW AC",
-                    secondary: snap.acCurrentLimitA != nil ? "AC-Limit: \(Int(snap.acCurrentLimitA ?? 16)) A" : "CCS bis \(store.settings.variant.maxDCPowerKW) kW DC"
-                )
-            }
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+            statusTile(icon: snap.isLocked == true ? "lock.fill" : "lock.open.fill",
+                iconColor: snap.isLocked == true ? .green : .orange, title: "Türen",
+                primary: snap.isLocked.map { $0 ? "Verschlossen" : "Unverschlossen" } ?? "Verriegelung unbekannt",
+                secondary: [snap.allDoorsClosed.map { $0 ? "Türen geschlossen" : "Tür/Klappe offen" } ?? "Türstatus unbekannt",
+                    snap.allWindowsClosed.map { $0 ? "Fenster geschlossen" : "Fenster offen" } ?? "Fensterstatus unbekannt"].joined(separator: " · "))
+            statusTile(icon: "speedometer", iconColor: theme.accent, title: "Kilometerstand",
+                primary: snap.odometerKm.map { "\(Self.formatInt(Int($0))) km" } ?? "Nicht geliefert", secondary: "BMW i3")
         }
     }
 
@@ -392,7 +397,7 @@ struct CockpitView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(theme.card, in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
     }
 
     // MARK: - Standort-Karte (MapKit)
@@ -420,10 +425,10 @@ struct CockpitView: View {
 
             Map(initialPosition: position) {
                 Marker("Mein BMW i3", systemImage: "bolt.car.fill", coordinate: coord)
-                    .tint(.cyan)
+                    .tint(theme.accent)
             }
             .frame(height: 175)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
 
             Button {
                 if let mapsURL = URL(string: "http://maps.apple.com/?daddr=\(latitude),\(longitude)&dirflg=w") {
@@ -435,58 +440,10 @@ struct CockpitView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
-            .tint(.cyan)
+            .tint(theme.accent)
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    // MARK: - Vorklimatisierung Shortcut (MyBMW Deep-Link)
-
-    private func remoteClimateShortcutCard(_ snap: VehicleSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Standklimatisierung & Fernbefehle", systemImage: "fanblades.fill")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                if let pre = snap.preconditioningText, !pre.isEmpty {
-                    Text(pre)
-                        .font(.caption2)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.cyan.opacity(0.14), in: Capsule())
-                }
-            }
-
-            Text("Hinweis: Die offizielle BMW CarData Schnittstelle ist gesetzlich rein lesend. Zum Starten der Standheizung/Kühlung aus der Ferne kannst du hier direkt zur MyBMW-App springen.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Button {
-                if let myBmwURL = URL(string: "mybmw://"), UIApplication.shared.canOpenURL(myBmwURL) {
-                    openURL(myBmwURL)
-                } else if let appStoreURL = URL(string: "https://apps.apple.com/at/app/my-bmw/id1519034860") {
-                    openURL(appStoreURL)
-                }
-            } label: {
-                Label("Zur Klimasteuerung in MyBMW wechseln", systemImage: "arrow.up.forward.app.fill")
-                    .font(.footnote.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .tint(.secondary)
-        }
-        .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    // MARK: - Formatierungshelfer
-
-    private func tirePrimaryText(_ snap: VehicleSnapshot) -> String {
-        if let fl = snap.tirePressuresBar["VL"], let rl = snap.tirePressuresBar["HL"] {
-            return String(format: "V %.1f · H %.1f bar", fl, rl)
-        }
-        return snap.tireStatusOK ? "Reifenstatus OK" : "Reifen prüfen"
+        .background(theme.card, in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
     }
 
     private static func maskedVIN(_ vin: String) -> String {
