@@ -1,6 +1,47 @@
 import Foundation
 
 extension VehicleStore {
+    var lastLowVoltageAttempt: Date? {
+        guard let vin = cachedVIN else { return nil }
+        return UserDefaults.standard.object(forKey: "i3cockpit.lowVoltageAttempt.\(vin)") as? Date
+            ?? diagnostics.lowVoltageFetchedAt
+    }
+
+    func fetchLowVoltageData(vin: String, token: String) async {
+        // Auch Fehlversuche zählen zum automatischen Tageslimit, damit kein Retry-Sturm entsteht.
+        UserDefaults.standard.set(Date(), forKey: "i3cockpit.lowVoltageAttempt.\(vin)")
+        let before = quotaTracker.activeCount()
+        do {
+            let keys = BMWDiagnosticCatalogue.descriptors.filter { $0.hasPrefix("vehicle.electricalSystem.battery.") }
+            let values = try await client.fetchDiagnosticBatch(vin: vin, descriptors: keys,
+                accessToken: token, onQuotaCall: { [weak self] in self?.recordQuotaCall() })
+            guard cachedVIN == vin else { return }
+            diagnostics.telematics.merge(values) { _, new in new }
+            diagnostics.lowVoltageFetchedAt = Date()
+            captureDiagnosticResponses()
+            lowVoltageRefreshStatus = "12-V-Daten abgerufen · \(max(0, quotaTracker.activeCount() - before)) API-Abruf(e)."
+        } catch {
+            guard cachedVIN == vin else { return }
+            lowVoltageRefreshStatus = "12-V-Abruf fehlgeschlagen: " + error.localizedDescription
+            logRuntime("12 Volt", error.localizedDescription)
+        }
+    }
+
+    func refreshLowVoltageManually() async {
+        guard isConnectedToBMW, let vin = cachedVIN, !isRefreshing, !isLoadingVehicles,
+              !isLoadingChargingHistory, !isScanningDiagnostics else { return }
+        guard remainingDailyQuota > 0 else {
+            lowVoltageRefreshStatus = "Kein BMW-Kontingent mehr verfügbar."
+            return
+        }
+        isScanningDiagnostics = true
+        defer { isScanningDiagnostics = false }
+        do {
+            let token = try await validAccessToken()
+            await fetchLowVoltageData(vin: vin, token: token)
+        } catch { lowVoltageRefreshStatus = error.localizedDescription }
+    }
+
     func loadDiagnostics() {
         guard let vin = cachedVIN,
               let data = UserDefaults.standard.data(forKey: "i3cockpit.diagnostics.\(vin)"),

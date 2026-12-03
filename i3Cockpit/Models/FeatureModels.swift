@@ -116,3 +116,12 @@ enum VehicleClosureStates {
         return !parsed.isEmpty && parsed.allSatisfy { $0 == true } ? true : nil
     }
 }
+
+
+enum LowVoltageRefreshPolicy {
+    static func isDue(lastAttempt: Date?, now: Date, enabled: Bool) -> Bool {
+        guard enabled, VehicleRefreshPolicy.allowsAutomatic(at: now) else { return false }
+        guard let lastAttempt else { return true }
+        return !VehicleRefreshPolicy.viennaCalendar.isDate(lastAttempt, inSameDayAs: now)
+    }
+}

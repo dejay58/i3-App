@@ -21,6 +21,23 @@ struct SetupAndSettingsView: View {
                     NavigationLink("Gemerkte Ladetarife pro Standort") { RememberedTariffsView() }
                     NavigationLink("Fahrtenbuch-Hinweise & Mitteilungen") { TripLogSettingsView() }
                 }
+                Section("12-V-Batterie · Abrufe") {
+                    Toggle("Automatisch einmal täglich", isOn: Binding(
+                        get: { store.settings.automaticLowVoltageEnabled ?? true },
+                        set: { store.settings.automaticLowVoltageEnabled = $0 }))
+                    Text("Höchstens ein Versuch pro Kalendertag und Fahrzeug, bei einer Aktualisierung zwischen 08 und 20 Uhr (Österreich). Ausgeschaltet: nur manuell.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("12-V-Batterie jetzt abrufen") {
+                        Task { await store.refreshLowVoltageManually() }
+                    }
+                    .disabled(!store.isConnectedToBMW || store.isRefreshing || store.isLoadingVehicles || store.isLoadingChargingHistory || store.isScanningDiagnostics || store.remainingDailyQuota == 0)
+                    if let date = store.diagnostics.lowVoltageFetchedAt {
+                        Text("Zuletzt erfolgreich: " + date.formatted(date: .abbreviated, time: .shortened)).font(.caption)
+                    }
+                    if let status = store.lowVoltageRefreshStatus { Text(status).font(.caption) }
+                    Text("Manuell auch außerhalb des Zeitfensters und mehrfach täglich. Meist 1 API-Abruf; beim erstmaligen Anlegen des Zusatzcontainers 2. Das BMW-Tageskontingent gilt weiterhin.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 diagnosticsSection
             }
             .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Setup & Einstellungen")

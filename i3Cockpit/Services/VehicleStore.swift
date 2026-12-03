@@ -38,6 +38,7 @@ final class VehicleStore: ObservableObject {
     @Published var availableVehicles: [VehicleMappingDto] = []
     @Published var isLoadingVehicles = false
 
+    @Published var lowVoltageRefreshStatus: String?
     @Published var namedPlaces: [NamedPlace] = []
     @Published var appearanceUpdate: AppearanceRelease?
     @Published var activeAppearance: AppearanceRelease?
@@ -442,14 +443,9 @@ final class VehicleStore: ObservableObject {
             }
 
             diagnostics.telematics.merge(telematics) { _, new in new }
-            if remainingDailyQuota >= 8 && (forceMetadataReload || (VehicleRefreshPolicy.allowsAutomatic(at: Date()) && Date().timeIntervalSince(diagnostics.lowVoltageFetchedAt ?? .distantPast) >= 4 * 3600)) {
-                diagnostics.lowVoltageFetchedAt = Date()
-                let lowVoltageKeys = BMWDiagnosticCatalogue.descriptors.filter { $0.hasPrefix("vehicle.electricalSystem.battery.") }
-                if let voltageValues = try? await client.fetchDiagnosticBatch(vin: vin, descriptors: lowVoltageKeys,
-                    accessToken: token, onQuotaCall: { [weak self] in self?.recordQuotaCall() }) {
-                    diagnostics.telematics.merge(voltageValues) { _, new in new }
-                    diagnostics.lowVoltageFetchedAt = Date()
-                }
+            if remainingDailyQuota >= 8 && LowVoltageRefreshPolicy.isDue(
+                lastAttempt: lastLowVoltageAttempt, now: Date(), enabled: settings.automaticLowVoltageEnabled ?? true) {
+                await fetchLowVoltageData(vin: vin, token: token)
             }
             captureDiagnosticResponses()
             updateAutomaticBatteryHealth()
