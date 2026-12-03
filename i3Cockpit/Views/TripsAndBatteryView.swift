@@ -17,6 +17,7 @@ struct TripsAndBatteryView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     batteryHealthCard
+                    LowVoltageBatterySection()
                     consumptionCalibrationCard
                     tripsHistorySection
                 }
@@ -40,7 +41,7 @@ struct TripsAndBatteryView: View {
                 Label("i3 Hochvoltspeicher & SoH", systemImage: "battery.100percent.bolt")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                Text(String(format: "SoH ~%.0f %%", soh))
+                Text(soh.map { String(format: "SoH ≈ %.1f %%", $0) } ?? "SoH nicht verfügbar")
                     .font(.caption.weight(.bold))
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
@@ -51,9 +52,26 @@ struct TripsAndBatteryView: View {
             HStack(spacing: 16) {
                 metricBox(title: "Akku Brutto (Profil)", value: String(format: "%.1f kWh", store.settings.effectiveBattery.grossKWh))
                 metricBox(title: "Akku Netto (Profil)", value: String(format: "%.1f kWh", store.settings.effectiveBattery.netKWh))
-                metricBox(title: "Aktuell nutzbar", value: String(format: "%.1f kWh", currentCap))
+                metricBox(title: soh == nil ? "Referenz (kein Messwert)" : "Nutzbar (geschätzt)", value: String(format: "%.1f kWh", currentCap))
             }
 
+            if store.settings.customBattKapaMaxKWh != nil {
+                Text("Quelle: manuell korrigierte Kapazität. Hat Vorrang vor BMW-Daten.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if store.settings.automaticCapacityKWh != nil {
+                Text("Automatisch: BMW-Energieinhalt ÷ Netto-Referenz des gewählten Akkus. Schätzung, kein Diagnose-SoH.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let date = store.settings.automaticCapacityTimestamp {
+                    Text("Fahrzeugwert vom \(date.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption).foregroundStyle(Calendar.current.isDateInToday(date) ? .secondary : .orange)
+                } else {
+                    Text("BMW liefert hierfür keinen Messzeitpunkt. Nicht als tagesaktuellen Messwert interpretieren.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            } else {
+                Text("Kein geeigneter BMW-Kapazitätswert verfügbar. Die Referenzkapazität ist kein gemessener Gesundheitszustand.")
+                    .font(.caption).foregroundStyle(.orange)
+            }
             Divider()
 
             VStack(alignment: .leading, spacing: 8) {
@@ -62,7 +80,7 @@ struct TripsAndBatteryView: View {
                         .font(.caption.weight(.semibold))
                     Spacer()
                     if store.settings.customBattKapaMaxKWh != nil {
-                        Button("Auf Werkswert") {
+                        Button("Automatisch") {
                             store.settings.customBattKapaMaxKWh = nil
                         }
                         .font(.caption2)
@@ -84,7 +102,7 @@ struct TripsAndBatteryView: View {
                         Text("1. Notiere die Quersumme der letzten 5 Ziffern deiner Fahrgestellnummer (FIN).")
                         Text("2. Zündung im i3 einschalten und den linken Knopf am Kombiinstrument ca. 10 Sek. gedrückt halten, bis das Service-Menü erscheint.")
                         Text("3. Zu Punkt „10. Unlock“ tippen, gedrückt halten und deine Quersumme eingeben.")
-                        Text("4. Unter Punkt „13.08 Batt. Kapa. max“ zeigt dir der i3 seine geschätzte Netto-Restkapazität in kWh an – stell sie oben ein, damit Reichweite & SoH exakt stimmen!")
+                        Text("4. Unter Punkt „13.08 Batt. Kapa. max“ zeigt dir der i3 seine geschätzte Netto-Restkapazität in kWh an – stell sie oben ein, als manuelle Grundlage für die Schätzung.")
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)

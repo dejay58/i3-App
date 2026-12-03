@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 enum BMWAPIError: LocalizedError {
     case invalidURL
@@ -66,6 +67,8 @@ final class BMWCarDataClient {
         "vehicle.body.chargingPort.status",
         "vehicle.drivetrain.electricEngine.charging.status"
     ]
+
+    var diagnosticResponses: [String: String] = [:]
 
     private let urlSession: URLSession
 
@@ -252,7 +255,7 @@ final class BMWCarDataClient {
         let listData = try await performGET(path: "/customers/containers", queryItems: [], accessToken: accessToken, onQuotaCall: onQuotaCall)
         if let list = try? JSONDecoder().decode(ContainerListDto.self, from: listData),
            let existing = list.containers?.first(where: {
-               $0.state?.uppercased() == "ACTIVE" && ($0.name == Self.containerName || $0.name?.contains("i3Cockpit") == true)
+               $0.state?.uppercased() == "ACTIVE" && ($0.name == Self.containerName || $0.name == Self.containerName + "_Core")
            }) {
             return existing.containerId
         }
@@ -335,6 +338,35 @@ final class BMWCarDataClient {
         return try JSONDecoder().decode(SmartMaintenanceTyreDiagnosisDto.self, from: data)
     }
 
+    func fetchDiagnosticBatch(vin: String, descriptors: [String], accessToken: String,
+                              onQuotaCall: @MainActor () -> Void) async throws -> [String: TelematicDataEntryDto] {
+        let fingerprint = SHA256.hash(data: Data(descriptors.joined(separator: "|").utf8))
+            .map { String(format: "%02x", $0) }.joined().prefix(16)
+        let key = "i3cockpit.testContainer.\(fingerprint)"
+        let container: String
+        if let existing = UserDefaults.standard.string(forKey: key) {
+            container = existing
+        } else {
+            let created = try await createContainer(descriptors: descriptors, nameSuffix: "_Test_\(fingerprint)",
+                accessToken: accessToken, onQuotaCall: onQuotaCall)
+            container = created.containerId
+            UserDefaults.standard.set(container, forKey: key)
+        }
+        do {
+            return try await fetchTelematicData(vin: vin, containerId: container, accessToken: accessToken, onQuotaCall: onQuotaCall)
+        } catch BMWAPIError.serverError(let code, let message) where code == 404 {
+            UserDefaults.standard.removeObject(forKey: key)
+            throw BMWAPIError.serverError(code, message)
+        }
+    }
+
+    func fetchDiagnosticEndpoint(vin: String, endpoint: String, accessToken: String,
+                                 onQuotaCall: @MainActor () -> Void) async throws -> Data {
+        let encodedVIN = vin.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? vin
+        return try await performGET(path: "/customers/vehicles/\(encodedVIN)/\(endpoint)", queryItems: [],
+                                 accessToken: accessToken, onQuotaCall: onQuotaCall)
+    }
+
     // MARK: - Interner HTTP Helfer
 
     private func performGET(
@@ -364,6 +396,12 @@ final class BMWCarDataClient {
         await onQuotaCall()
         let (data, response) = try await urlSession.data(for: request)
         try validateAPIResponse(data: data, response: response)
+        if let object = try? JSONSerialization.jsonObject(with: data),
+           let pretty = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
+           let text = String(data: pretty, encoding: .utf8) {
+            let suffix = queryItems.map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&")
+            diagnosticResponses[path + (suffix.isEmpty ? "" : "?" + suffix)] = text
+        }
         return data
     }
 

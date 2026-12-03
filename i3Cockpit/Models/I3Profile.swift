@@ -123,6 +123,9 @@ struct UserSettings: Codable, Equatable {
             }
         }()
     }
+    var automaticCapacityKWh: Double? = nil
+    var automaticCapacityTimestamp: Date? = nil
+    var automaticCapacitySource: String? = nil
     var customBattKapaMaxKWh: Double? = nil
     var typicalConsumptionKWhPer100Km: Double = 15.0
     var winterAdjustmentActive: Bool = false
@@ -134,12 +137,17 @@ struct UserSettings: Codable, Equatable {
         if let custom = customBattKapaMaxKWh, custom > 8.0, custom <= effectiveBattery.grossKWh {
             return custom
         }
+        if let automatic = automaticCapacityKWh, automatic > 8, automatic <= effectiveBattery.netKWh * 1.1 {
+            return automatic
+        }
         return effectiveBattery.netKWh
     }
 
-    var estimatedSoHPercent: Double {
-        let ratio = (effectiveNetCapacityKWh / effectiveBattery.netKWh) * 100.0
-        return min(max(ratio, 40.0), 105.0)
+    var estimatedSoHPercent: Double? {
+        let hasManual = customBattKapaMaxKWh.map { $0 > 8 && $0 <= effectiveBattery.grossKWh } ?? false
+        let hasAutomatic = automaticCapacityKWh.map { $0 > 8 && $0 <= effectiveBattery.netKWh * 1.1 } ?? false
+        guard hasManual || hasAutomatic else { return nil }
+        return effectiveNetCapacityKWh / effectiveBattery.netKWh * 100.0
     }
 
     var effectiveConsumptionKWhPer100Km: Double {

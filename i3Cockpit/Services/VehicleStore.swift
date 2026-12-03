@@ -38,7 +38,10 @@ final class VehicleStore: ObservableObject {
     @Published var availableVehicles: [VehicleMappingDto] = []
     @Published var isLoadingVehicles = false
 
-    private let client = BMWCarDataClient()
+    @Published var diagnostics = VehicleDiagnostics()
+    @Published var isScanningDiagnostics = false
+    @Published var diagnosticProgress: String?
+    let client = BMWCarDataClient()
     private var authPollingTask: Task<Void, Never>?
 
     private enum StorageKeys {
@@ -95,6 +98,7 @@ final class VehicleStore: ObservableObject {
         if let basic = cachedBasicData {
             autoSelectI3VariantIfNeeded(from: basic)
         }
+        loadDiagnostics()
         loadCachedVehicleImage()
 
         // Beim ersten Start ohne Account direkt anschauliche i3 Demo-Daten zeigen
@@ -212,6 +216,8 @@ final class VehicleStore: ObservableObject {
         UserDefaults.standard.removeObject(forKey: StorageKeys.cachedContainerId)
         UserDefaults.standard.removeObject(forKey: StorageKeys.cachedBasicData)
         deleteCachedVehicleImage()
+        diagnostics = VehicleDiagnostics()
+        client.diagnosticResponses = [:]
         activateDemoMode()
     }
 
@@ -219,7 +225,7 @@ final class VehicleStore: ObservableObject {
 
     func loadAvailableVehicles() async {
         guard authSession != nil, !isLoadingVehicles, !isRefreshing,
-              !isLoadingChargingHistory else { return }
+              !isLoadingChargingHistory, !isScanningDiagnostics else { return }
         isLoadingVehicles = true
         defer { isLoadingVehicles = false }
         do {
@@ -248,6 +254,11 @@ final class VehicleStore: ObservableObject {
         costSessionToEdit = nil
         costPromptQueue = []
         cachedVIN = vin
+        client.diagnosticResponses = [:]
+        loadDiagnostics()
+        settings.automaticCapacityKWh = nil
+        settings.automaticCapacityTimestamp = nil
+        settings.automaticCapacitySource = nil
         settings.variant = savedProfile?.variant ?? .i3_120
         settings.batteryOverride = savedProfile?.batteryOverride
         settings.detectedBattery = savedProfile?.detectedBattery
@@ -267,7 +278,7 @@ final class VehicleStore: ObservableObject {
     }
 
     func selectVehicle(vin: String) async {
-        guard !isRefreshing, !isLoadingVehicles, !isLoadingChargingHistory,
+        guard !isRefreshing, !isLoadingVehicles, !isLoadingChargingHistory, !isScanningDiagnostics,
               availableVehicles.contains(where: { $0.vin == vin }) else { return }
         changeVehicle(to: vin)
         await refreshVehicleData()
@@ -283,7 +294,7 @@ final class VehicleStore: ObservableObject {
             return
         }
 
-        guard !isRefreshing, !isLoadingVehicles else { return }
+        guard !isRefreshing, !isLoadingVehicles, !isScanningDiagnostics else { return }
         isRefreshing = true
         errorMessage = nil
         defer { isRefreshing = false }
@@ -310,11 +321,12 @@ final class VehicleStore: ObservableObject {
             }
 
             // 2. Basisdaten einmalig laden & BMW i3 Variante automatisch erkennen
-            if cachedBasicData == nil || forceMetadataReload {
+            if cachedBasicData == nil || forceMetadataReload || Date().timeIntervalSince(diagnostics.basicFetchedAt ?? .distantPast) >= 86400 {
                 if let basic = try? await client.fetchBasicData(vin: vin, accessToken: token, onQuotaCall: { [weak self] in
                     self?.recordQuotaCall()
                 }) {
                     cachedBasicData = basic
+                    diagnostics.basicFetchedAt = Date()
                     if let encoded = try? JSONEncoder().encode(basic) {
                         UserDefaults.standard.set(encoded, forKey: StorageKeys.cachedBasicData)
                     }
@@ -362,6 +374,17 @@ final class VehicleStore: ObservableObject {
                     self?.recordQuotaCall()
                 }
             }
+
+            diagnostics.telematics.merge(telematics) { _, new in new }
+            if remainingDailyQuota >= 4 {
+                let lowVoltageKeys = BMWDiagnosticCatalogue.descriptors.filter { $0.hasPrefix("vehicle.electricalSystem.battery.") }
+                if let voltageValues = try? await client.fetchDiagnosticBatch(vin: vin, descriptors: lowVoltageKeys,
+                    accessToken: token, onQuotaCall: { [weak self] in self?.recordQuotaCall() }) {
+                    diagnostics.telematics.merge(voltageValues) { _, new in new }
+                }
+            }
+            captureDiagnosticResponses()
+            updateAutomaticBatteryHealth()
 
             // Optional beim Setup einmalig Reifendiagnose & Ladehistorie mitladen
             var tyreSummary = snapshot?.isDemoData == false ? snapshot?.tireSummary : nil
@@ -427,6 +450,7 @@ final class VehicleStore: ObservableObject {
     func loadChargingHistory() async {
         guard authSession != nil else { return }
         guard !isLoadingChargingHistory else { return }
+        guard !isScanningDiagnostics else { return }
         isLoadingChargingHistory = true
         defer { isLoadingChargingHistory = false }
 
@@ -483,6 +507,7 @@ final class VehicleStore: ObservableObject {
             }.sorted(by: { $0.startDate > $1.startDate })
 
             guard cachedVIN == vin else { return }
+            captureDiagnosticResponses()
             applyCostsAndDiscoverNewSessions(mapped, vin: vin)
             UserDefaults.standard.set(Date(), forKey: "i3cockpit.historyRefresh.\(vin)")
             persistSnapshotAndLists()
@@ -556,7 +581,7 @@ final class VehicleStore: ObservableObject {
 
     // MARK: - Hilfsmethoden & Telematik-Auswertung
 
-    private func validAccessToken() async throws -> String {
+    func validAccessToken() async throws -> String {
         guard let session = authSession else {
             throw BMWAPIError.unauthorized("Nicht angemeldet.")
         }
@@ -569,7 +594,7 @@ final class VehicleStore: ObservableObject {
         return refreshed.accessToken
     }
 
-    private func recordQuotaCall() {
+    func recordQuotaCall() {
         quotaTracker.registerCall()
         if let encoded = try? JSONEncoder().encode(quotaTracker) {
             UserDefaults.standard.set(encoded, forKey: StorageKeys.quota)

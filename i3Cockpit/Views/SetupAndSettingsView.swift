@@ -47,14 +47,14 @@ struct SetupAndSettingsView: View {
                 } label: {
                     Label("Fahrzeugdaten, Bild & Reifen neu synchronisieren", systemImage: "arrow.triangle.2.circlepath")
                 }
-                .disabled(store.isRefreshing || store.isLoadingVehicles || store.isLoadingChargingHistory)
+                .disabled(store.isRefreshing || store.isLoadingVehicles || store.isLoadingChargingHistory || store.isScanningDiagnostics)
 
                 Button(role: .destructive) {
                     store.disconnectBMW()
                 } label: {
                     Label("BMW-Verbindung trennen", systemImage: "rectangle.portrait.and.arrow.right")
                 }
-                .disabled(store.isRefreshing || store.isLoadingVehicles || store.isLoadingChargingHistory)
+                .disabled(store.isRefreshing || store.isLoadingVehicles || store.isLoadingChargingHistory || store.isScanningDiagnostics)
             } else {
                 DisclosureGroup("Einmalige Vorbereitung im MyBMW-Webportal (2 Min.)", isExpanded: $showPortalSteps) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -173,7 +173,7 @@ struct SetupAndSettingsView: View {
                     Label(store.isLoadingVehicles ? "Fahrzeuge werden geladen …" : "Fahrzeuge vom BMW-Konto laden",
                           systemImage: "car.2.fill")
                 }
-                .disabled(store.isRefreshing || store.isLoadingVehicles || store.isLoadingChargingHistory)
+                .disabled(store.isRefreshing || store.isLoadingVehicles || store.isLoadingChargingHistory || store.isScanningDiagnostics)
 
                 ForEach(store.availableVehicles) { vehicle in
                     Button {
@@ -194,7 +194,7 @@ struct SetupAndSettingsView: View {
                             }
                         }
                     }
-                    .disabled(store.isRefreshing || store.isLoadingVehicles || store.isLoadingChargingHistory)
+                    .disabled(store.isRefreshing || store.isLoadingVehicles || store.isLoadingChargingHistory || store.isScanningDiagnostics)
                 }
             } header: {
                 Text("Fahrzeug auswählen")

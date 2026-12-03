@@ -29,6 +29,10 @@ struct MainTabView: View {
                     Label("Setup", systemImage: "gearshape.fill")
                 }
                 .tag(3)
+
+            BMWTestAreaView()
+                .tabItem { Label("Testbereich", systemImage: "testtube.2") }
+                .tag(4)
         }
         .tint(.cyan)
         .sheet(item: $store.costSessionToEdit, onDismiss: { store.showNextCostPrompt() }) { session in
