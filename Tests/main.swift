@@ -70,4 +70,13 @@ locationSession.chargingCoordinate = GeoCoordinate(latitude: 48.03, longitude: 1
 expect(!memory.matches(locationSession), "Different charging location rejected")
 locationSession.chargingCoordinate = nil
 expect(!memory.matches(locationSession), "No match based only on municipality or generic title")
+
+
+expect(TripNotificationDecision.shouldOpen(action: "default", isDefaultTap: true), "Normal notification tap opens target trip")
+expect(TripNotificationDecision.shouldOpen(action: "personal", isDefaultTap: false), "Private notification action opens target trip")
+expect(TripNotificationDecision.shouldOpen(action: "dronePix", isDefaultTap: false), "DronePix notification action opens target trip")
+expect(!TripNotificationDecision.shouldOpen(action: "dismiss", isDefaultTap: false), "Notification dismissal does not navigate")
+expect(!TripNotificationDecision.shouldOpen(action: "unknown-action", isDefaultTap: false), "Unknown notification action ignored")
+let targetID = UUID()
+expect(TripNotificationTarget(tripID: targetID, vin: "vehicle-a").id != TripNotificationTarget(tripID: targetID, vin: "vehicle-b").id, "Trip navigation identity includes vehicle")
 print("ALL MODEL CHECKS PASSED")

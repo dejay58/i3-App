@@ -38,6 +38,7 @@ final class VehicleStore: ObservableObject {
     @Published var availableVehicles: [VehicleMappingDto] = []
     @Published var isLoadingVehicles = false
 
+    @Published var notificationTripTarget: TripNotificationTarget?
     @Published var locationTariffs: [RememberedChargingTariff] = []
     @Published var isResolvingTripPlaces = false
     @Published var runtimeEvents: [AppRuntimeEvent] = []
@@ -110,6 +111,9 @@ final class VehicleStore: ObservableObject {
         loadDiagnostics()
         TripNotificationService.shared.onClassification = { [weak self] id, vin, category in
             self?.classifyTrip(id: id, vin: vin, category: category)
+        }
+        TripNotificationService.shared.onOpenTrip = { [weak self] id, vin in
+            self?.openTripFromNotification(id: id, vin: vin)
         }
         loadCachedVehicleImage()
 
@@ -597,7 +601,7 @@ final class VehicleStore: ObservableObject {
     }
 
     func showNextCostPrompt() {
-        guard costSessionToEdit == nil, !costPromptQueue.isEmpty else { return }
+        guard notificationTripTarget == nil, costSessionToEdit == nil, !costPromptQueue.isEmpty else { return }
         costSessionToEdit = costPromptQueue.removeFirst()
     }
 
@@ -622,6 +626,22 @@ final class VehicleStore: ObservableObject {
         UserDefaults.standard.set(pending, forKey: key)
         costPromptQueue.removeAll { $0.costKey == session.costKey }
         costSessionToEdit = nil
+    }
+
+    func openTripFromNotification(id: UUID, vin: String) {
+        notificationTripTarget = TripNotificationTarget(tripID: id, vin: vin)
+        if let cost = costSessionToEdit {
+            costPromptQueue.insert(cost, at: 0)
+            costSessionToEdit = nil
+        }
+        logRuntime("Mitteilung", "Öffne angeforderte Fahrt \(id)")
+    }
+
+    func tripForNotification(_ target: TripNotificationTarget) -> RecordedTrip? {
+        if cachedVIN == target.vin { return trips.first { $0.id == target.tripID } }
+        guard let data = UserDefaults.standard.data(forKey: "i3cockpit.trips.vehicle.\(target.vin)"),
+              let saved = try? JSONDecoder().decode([RecordedTrip].self, from: data) else { return nil }
+        return saved.first { $0.id == target.tripID }
     }
 
     // MARK: - Hilfsmethoden & Telematik-Auswertung

@@ -6,7 +6,24 @@ import BackgroundTasks
 final class TripNotificationService: NSObject, UNUserNotificationCenterDelegate {
     static let shared = TripNotificationService()
     static let refreshIdentifier = "at.dejay58.i3cockpit.tripRefresh"
-    var onClassification: ((UUID, String, TripClassification) -> Void)?
+    private var pendingClassification: (UUID, String, TripClassification)?
+    private var pendingOpen: (UUID, String)?
+    var onClassification: ((UUID, String, TripClassification) -> Void)? {
+        didSet {
+            if let pending = pendingClassification, let onClassification {
+                pendingClassification = nil
+                onClassification(pending.0, pending.1, pending.2)
+            }
+        }
+    }
+    var onOpenTrip: ((UUID, String) -> Void)? {
+        didSet {
+            if let pending = pendingOpen, let onOpenTrip {
+                pendingOpen = nil
+                onOpenTrip(pending.0, pending.1)
+            }
+        }
+    }
 
     override private init() {
         super.init()
@@ -33,6 +50,7 @@ final class TripNotificationService: NSObject, UNUserNotificationCenterDelegate 
         content.title = "Neue Fahrt zuordnen"
         content.body = String(format: "%.1f km aus BMW-Daten erkannt. Privat, DronePix oder Prüfen? Zeiten und Orte bitte prüfen.", trip.distanceKm)
         content.categoryIdentifier = "TRIP_CLASSIFICATION"
+        content.threadIdentifier = "trips-\(vin)"
         content.sound = .default
         content.userInfo = ["tripID": trip.id.uuidString, "vin": vin]
         let request = UNNotificationRequest(identifier: "trip-\(trip.id.uuidString)", content: content, trigger: nil)
@@ -48,9 +66,20 @@ final class TripNotificationService: NSObject, UNUserNotificationCenterDelegate 
         didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
         guard let idString = info["tripID"] as? String, let id = UUID(uuidString: idString),
-              let vin = info["vin"] as? String,
-              let category = TripClassification(rawValue: response.actionIdentifier) else { return }
-        await MainActor.run { self.onClassification?(id, vin, category) }
+              let vin = info["vin"] as? String, !vin.isEmpty else { return }
+        let action = response.actionIdentifier
+        let shouldOpen = TripNotificationDecision.shouldOpen(action: action,
+            isDefaultTap: action == UNNotificationDefaultActionIdentifier)
+        guard shouldOpen else { return }
+        let category = TripClassification(rawValue: action)
+        await MainActor.run {
+            if let category, category != .unclassified {
+                if let handler = self.onClassification { handler(id, vin, category) }
+                else { self.pendingClassification = (id, vin, category) }
+            }
+            if let handler = self.onOpenTrip { handler(id, vin) }
+            else { self.pendingOpen = (id, vin) }
+        }
     }
 
     func scheduleRefresh() {

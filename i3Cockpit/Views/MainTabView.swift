@@ -44,6 +44,11 @@ struct MainTabView: View {
                 }
             }
         }
+        .onChange(of: store.notificationTripTarget) { _, target in
+            if target != nil { selectedTab = 2 }
+            else { store.showNextCostPrompt() }
+        }
+        .onAppear { if store.notificationTripTarget != nil { selectedTab = 2 } }
         .tint(.cyan)
         .sheet(item: $store.costSessionToEdit, onDismiss: { store.showNextCostPrompt() }) { session in
             ChargingCostEditor(session: session)
