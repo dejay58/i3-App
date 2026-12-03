@@ -32,7 +32,6 @@ struct TripsAndBatteryView: View {
     // MARK: - i3 Hochvoltspeicher & SoH („Batt. Kapa. max“)
 
     private var batteryHealthCard: some View {
-        let variant = store.settings.variant
         let currentCap = store.settings.effectiveNetCapacityKWh
         let soh = store.settings.estimatedSoHPercent
 
@@ -50,8 +49,8 @@ struct TripsAndBatteryView: View {
             }
 
             HStack(spacing: 16) {
-                metricBox(title: "Brutto ab Werk", value: String(format: "%.1f kWh", variant.grossCapacityKWh))
-                metricBox(title: "Netto ab Werk", value: String(format: "%.1f kWh", variant.factoryNetCapacityKWh))
+                metricBox(title: "Akku Brutto (Profil)", value: String(format: "%.1f kWh", store.settings.effectiveBattery.grossKWh))
+                metricBox(title: "Akku Netto (Profil)", value: String(format: "%.1f kWh", store.settings.effectiveBattery.netKWh))
                 metricBox(title: "Aktuell nutzbar", value: String(format: "%.1f kWh", currentCap))
             }
 
@@ -75,7 +74,7 @@ struct TripsAndBatteryView: View {
                         get: { store.settings.effectiveNetCapacityKWh },
                         set: { store.settings.customBattKapaMaxKWh = ($0 * 10).rounded() / 10.0 }
                     ),
-                    in: (variant.factoryNetCapacityKWh * 0.65)...variant.grossCapacityKWh,
+                    in: (store.settings.effectiveBattery.netKWh * 0.65)...store.settings.effectiveBattery.grossKWh,
                     step: 0.1
                 )
                 .tint(.cyan)

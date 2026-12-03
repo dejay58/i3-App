@@ -72,8 +72,57 @@ enum I3Variant: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum I3BatteryPack: String, Codable, CaseIterable, Identifiable {
+    case ah60, ah94, ah120
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .ah60: return "60 Ah · 21,6 kWh"
+        case .ah94: return "94 Ah · 33,2 kWh"
+        case .ah120: return "120 Ah · 42,2 kWh"
+        }
+    }
+    var grossKWh: Double {
+        switch self { case .ah60: return 21.6; case .ah94: return 33.2; case .ah120: return 42.2 }
+    }
+    var netKWh: Double {
+        switch self { case .ah60: return 18.8; case .ah94: return 27.2; case .ah120: return 37.9 }
+    }
+
+    static func detect(from basic: VehicleBasicDataDto) -> I3BatteryPack? {
+        let model = (basic.modelName ?? "").uppercased()
+        guard model.contains("I3") || (basic.series ?? "").uppercased() == "I3"
+            || (basic.seriesDevt ?? "").uppercased() == "I01" else { return nil }
+        // Nur nominale Bruttokapazität verwenden, keine gealterte/nutzbare Energie.
+        if let raw = basic.reessNominalCapacityGross?.stringValue,
+           let value = Double(raw.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)),
+           value.isFinite {
+            let kWh = value > 1000 ? value / 1000 : value
+            if (40...44).contains(kWh) { return .ah120 }
+            if (31...35).contains(kWh) { return .ah94 }
+            if (20...23).contains(kWh) { return .ah60 }
+        }
+        for (pattern, pack) in [("120\\s*AH", I3BatteryPack.ah120), ("94\\s*AH", .ah94), ("60\\s*AH", .ah60)] {
+            if model.range(of: pattern, options: .regularExpression) != nil { return pack }
+        }
+        return nil
+    }
+}
+
 struct UserSettings: Codable, Equatable {
     var variant: I3Variant = .i3_120
+    var batteryOverride: I3BatteryPack? = nil
+    var detectedBattery: I3BatteryPack? = nil
+
+    var effectiveBattery: I3BatteryPack {
+        batteryOverride ?? detectedBattery ?? {
+            switch variant {
+            case .i3_120, .i3s_120: return .ah120
+            case .i3_94, .i3s_94, .i3_94_rex: return .ah94
+            case .i3_60, .i3_60_rex: return .ah60
+            }
+        }()
+    }
     var customBattKapaMaxKWh: Double? = nil
     var typicalConsumptionKWhPer100Km: Double = 15.0
     var winterAdjustmentActive: Bool = false
@@ -82,14 +131,14 @@ struct UserSettings: Codable, Equatable {
     var forceDarkAppearance: Bool = true
 
     var effectiveNetCapacityKWh: Double {
-        if let custom = customBattKapaMaxKWh, custom > 8.0, custom <= variant.grossCapacityKWh {
+        if let custom = customBattKapaMaxKWh, custom > 8.0, custom <= effectiveBattery.grossKWh {
             return custom
         }
-        return variant.factoryNetCapacityKWh
+        return effectiveBattery.netKWh
     }
 
     var estimatedSoHPercent: Double {
-        let ratio = (effectiveNetCapacityKWh / variant.factoryNetCapacityKWh) * 100.0
+        let ratio = (effectiveNetCapacityKWh / effectiveBattery.netKWh) * 100.0
         return min(max(ratio, 40.0), 105.0)
     }
 

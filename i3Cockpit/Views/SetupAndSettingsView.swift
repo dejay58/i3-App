@@ -215,6 +215,30 @@ struct SetupAndSettingsView: View {
                 }
             }
 
+            Picker("Verbauter Akku", selection: Binding<I3BatteryPack?>(
+                get: { store.settings.batteryOverride },
+                set: {
+                    store.settings.batteryOverride = $0
+                    store.settings.customBattKapaMaxKWh = nil
+                }
+            )) {
+                Text("Automatisch (BMW-Daten)").tag(Optional<I3BatteryPack>.none)
+                ForEach(I3BatteryPack.allCases) { pack in
+                    Text(pack.label).tag(Optional(pack))
+                }
+            }
+            if let detected = store.settings.detectedBattery {
+                Text("Laut BMW: \(detected.label)")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Akku nicht eindeutig aus BMW-Daten erkennbar. Bitte bei Bedarf manuell wählen; sonst gilt die Modell-Auswahl als Rückfallwert.")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            if store.settings.batteryOverride != nil {
+                Text("Manuelle Akku-Auswahl aktiv, z. B. nach einem Upgrade. Bleibt für dieses Fahrzeug gespeichert und hat Vorrang vor BMW-Daten.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
             HStack {
                 Text("AC Heim-/Wallbox-Preis")
                 Spacer()

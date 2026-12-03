@@ -89,6 +89,9 @@ final class VehicleStore: ObservableObject {
             self.clientIdInput = session.clientId
         }
 
+        if let basic = cachedBasicData {
+            autoSelectI3VariantIfNeeded(from: basic)
+        }
         loadCachedVehicleImage()
 
         // Beim ersten Start ohne Account direkt anschauliche i3 Demo-Daten zeigen
@@ -235,7 +238,13 @@ final class VehicleStore: ObservableObject {
            let data = try? JSONEncoder().encode(trips) {
             defaults.set(data, forKey: "i3cockpit.trips.vehicle.\(oldVIN)")
         }
+        let savedProfile = defaults.data(forKey: "i3cockpit.batteryProfile.\(vin)")
+            .flatMap { try? JSONDecoder().decode(UserSettings.self, from: $0) }
         cachedVIN = vin
+        settings.variant = savedProfile?.variant ?? .i3_120
+        settings.batteryOverride = savedProfile?.batteryOverride
+        settings.detectedBattery = savedProfile?.detectedBattery
+        settings.customBattKapaMaxKWh = savedProfile?.customBattKapaMaxKWh
         defaults.set(vin, forKey: StorageKeys.cachedVIN)
         cachedBasicData = nil
         vehicleImage = nil
@@ -493,23 +502,19 @@ final class VehicleStore: ObservableObject {
     }
 
     private func autoSelectI3VariantIfNeeded(from basic: VehicleBasicDataDto) {
-        let grossStr = basic.reessNominalCapacityGross?.stringValue ?? basic.hvsMaxEnergyAbsolute?.stringValue ?? ""
-        let grossVal = Double(grossStr.replacingOccurrences(of: ",", with: ".")) ?? 0
-        let modelUpper = (basic.modelName ?? "").uppercased()
-        let isS = modelUpper.contains("I3S")
-        let isRex = (basic.propulsionType ?? "").uppercased().contains("REX") || modelUpper.contains("REX")
-
-        if grossVal >= 38.0 {
-            settings.variant = isS ? .i3s_120 : .i3_120
-        } else if grossVal >= 28.0 {
-            if isRex {
-                settings.variant = .i3_94_rex
-            } else {
-                settings.variant = isS ? .i3s_94 : .i3_94
-            }
-        } else if grossVal >= 17.0 {
-            settings.variant = isRex ? .i3_60_rex : .i3_60
+        let detected = I3BatteryPack.detect(from: basic)
+        settings.detectedBattery = detected
+        guard let detected else { return }
+        let model = (basic.modelName ?? "").uppercased()
+        let isS = model.contains("I3S")
+        let propulsion = (basic.propulsionType ?? "").uppercased()
+        let isRex = propulsion.contains("REX") || propulsion.contains("RANGE") || model.contains("REX")
+        switch detected {
+        case .ah120: settings.variant = isS ? .i3s_120 : .i3_120
+        case .ah94: settings.variant = isRex ? .i3_94_rex : (isS ? .i3s_94 : .i3_94)
+        case .ah60: settings.variant = isRex ? .i3_60_rex : .i3_60
         }
+        // batteryOverride bleibt von automatischer Erkennung immer unberührt.
     }
 
     private func buildSnapshot(
@@ -698,6 +703,9 @@ final class VehicleStore: ObservableObject {
     private func saveSettings() {
         if let data = try? JSONEncoder().encode(settings) {
             UserDefaults.standard.set(data, forKey: StorageKeys.settings)
+            if let vin = cachedVIN {
+                UserDefaults.standard.set(data, forKey: "i3cockpit.batteryProfile.\(vin)")
+            }
         }
     }
 
