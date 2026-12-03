@@ -63,7 +63,7 @@ struct TripsAndBatteryView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 if let date = store.settings.automaticCapacityTimestamp {
                     Text("Fahrzeugwert vom \(date.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption).foregroundStyle(Calendar.current.isDateInToday(date) ? .secondary : .orange)
+                        .font(.caption).foregroundStyle(Calendar.current.isDateInToday(date) ? Color.secondary : Color.orange)
                 } else {
                     Text("BMW liefert hierfür keinen Messzeitpunkt. Nicht als tagesaktuellen Messwert interpretieren.")
                         .font(.caption).foregroundStyle(.orange)
