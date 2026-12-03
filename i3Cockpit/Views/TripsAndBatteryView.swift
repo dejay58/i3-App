@@ -19,13 +19,12 @@ struct TripsAndBatteryView: View {
                     batteryHealthCard
                     LowVoltageBatterySection()
                     consumptionCalibrationCard
-                    tripsHistorySection
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
             .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("Fahrten & Akku")
+            .navigationTitle("Akku & Verbrauch")
             .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -165,63 +164,4 @@ struct TripsAndBatteryView: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    // MARK: - Automatisch erkannte Fahrten
-
-    private var tripsHistorySection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Erkannte Fahrten")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                if !store.trips.isEmpty {
-                    Text(String(format: "Ø %.1f kWh/100 km", avgTripConsumption))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.cyan)
-                }
-            }
-            .padding(.horizontal, 4)
-
-            if store.trips.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "car.rear.road.lane")
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
-                    Text("Noch keine Fahrten aufgezeichnet")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Sobald sich der Kilometerstand deines i3 zwischen zwei App-Abrufen erhöht, berechnet i3 Cockpit automatisch Strecke und Verbrauch.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .padding(20)
-                .frame(maxWidth: .infinity)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            } else {
-                ForEach(store.trips) { trip in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text(trip.timestamp.formatted(date: .abbreviated, time: .shortened))
-                                .font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Text(String(format: "+%.0f km", trip.distanceKm))
-                                .font(.subheadline.weight(.bold).monospacedDigit())
-                        }
-
-                        HStack(spacing: 14) {
-                            Label("\(Int(trip.startSocPercent)) % → \(Int(trip.endSocPercent)) %", systemImage: "battery.50percent")
-                            Label(String(format: "%.1f kWh", trip.estimatedEnergyUsedKWh), systemImage: "bolt")
-                            Spacer()
-                            Text(String(format: "%.1f kWh/100 km", trip.consumptionKWhPer100Km))
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.cyan)
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    }
-                    .padding(14)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-            }
-        }
-    }
 }

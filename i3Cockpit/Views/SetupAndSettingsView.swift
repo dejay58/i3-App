@@ -13,6 +13,10 @@ struct SetupAndSettingsView: View {
                 bmwConnectionSection
                 vehicleSelectionSection
                 vehicleAndTariffSection
+                Section("Weitere Bereiche") {
+                    NavigationLink("Akku, 12-V-Status & Verbrauch") { TripsAndBatteryView() }
+                    NavigationLink("Fahrtenbuch-Hinweise & Mitteilungen") { TripLogSettingsView() }
+                }
                 diagnosticsSection
             }
             .navigationTitle("Setup & Einstellungen")

@@ -29,20 +29,12 @@ struct TripLogView: View {
                 Section {
                     Text("BMW-basiertes Fahrtenbuch · \(store.unclassifiedTripsCount) offen")
                         .font(.headline)
-                    Text("Einträge sind Bewegungsabschnitte zwischen BMW-Abrufen, keine garantierte Erfassung jeder Fahrt. Zeiten und BMW-Positionen sind Grenzen des Beobachtungsintervalls. Fehlende Fahrten/Orte bitte ergänzen. Kein als finanzamtkonform zertifiziertes Fahrtenbuch.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button("Mitteilungen für neue Fahrten erlauben") {
-                        Task { message = await TripNotificationService.shared.requestPermission() }
-                    }
-                    Text("Lokale Mitteilung bei Erkennung nach einem Abruf. Hintergrundabrufe werden von iOS gesteuert und können ausfallen; kein garantierter Echtzeit-Push.")
-                        .font(.caption).foregroundStyle(.secondary)
                     Picker("Anzeigen", selection: $filter) {
                         Text("Alle").tag(Optional<TripClassification>.none)
                         ForEach(TripClassification.allCases) { category in
                             Text(category.title).tag(Optional(category))
                         }
                     }
-                    NavigationLink("Akku, 12-V-Status & Verbrauch") { TripsAndBatteryView() }
                 }
                 if selecting {
                     Section("Zusammenfassen") {
@@ -66,19 +58,36 @@ struct TripLogView: View {
                                     Image(systemName: ids.isSubset(of: selected) ? "checkmark.circle.fill" : "circle")
                                 }.buttonStyle(.borderless)
                             }
-                            NavigationLink {
-                                TripGroupDetailView(ids: Set(group.entries.map { $0.id }))
-                            } label: {
-                                TripGroupRow(group: group)
+                            VStack(alignment: .leading, spacing: 10) {
+                                NavigationLink {
+                                    TripGroupDetailView(ids: Set(group.entries.map { $0.id }))
+                                } label: {
+                                    TripGroupRow(group: group)
+                                }
+                                if !selecting {
+                                    TripClassificationButtons(ids: Set(group.entries.map { $0.id }))
+                                }
                             }
                         }
                     }
                 }
             }
             .navigationTitle("Fahrtenbuch")
+            .refreshable { await store.refreshVehicleData() }
+            .safeAreaInset(edge: .bottom) {
+                if let error = store.errorMessage {
+                    Text(error).font(.caption).foregroundStyle(.red).padding(8)
+                        .frame(maxWidth: .infinity).background(.regularMaterial)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(selecting ? "Fertig" : "Auswählen") { selecting.toggle(); selected = [] }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await store.refreshVehicleData() } } label: {
+                        Image(systemName: store.isRefreshing ? "hourglass" : "arrow.clockwise")
+                    }.disabled(store.isRefreshing || !store.isConnectedToBMW)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

@@ -10,15 +10,20 @@ struct i3CockpitApp: App {
             MainTabView()
                 .environmentObject(store)
                 .preferredColorScheme(store.settings.forceDarkAppearance ? .dark : nil)
+                .task(id: scenePhase) {
+                    guard scenePhase == .active else { return }
+                    await store.refreshAutomaticallyIfDue(onActivation: true)
+                    while !Task.isCancelled {
+                        await store.refreshAutomaticallyIfDue()
+                        do { try await Task.sleep(nanoseconds: 30_000_000_000) }
+                        catch { break }
+                    }
+                }
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .background {
                         TripNotificationService.shared.scheduleRefresh()
                     }
-                    if newPhase == .active {
-                        Task {
-                            await autoRefreshIfStale()
-                        }
-                    }
+
                 }
         }
         .backgroundTask(.appRefresh("at.dejay58.i3cockpit.tripRefresh")) {
@@ -27,13 +32,4 @@ struct i3CockpitApp: App {
         }
     }
 
-    /// Aktualisiert beim Öffnen der App automatisch, sofern mindestens 15 Minuten seit dem letzten Abruf vergangen sind (schont das 50/Tag-Limit).
-    private func autoRefreshIfStale() async {
-        guard store.isConnectedToBMW else { return }
-        if let lastFetch = store.snapshot?.fetchedAt,
-           Date().timeIntervalSince(lastFetch) < 15 * 60 {
-            return
-        }
-        await store.refreshVehicleData()
-    }
 }

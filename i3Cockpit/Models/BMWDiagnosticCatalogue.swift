@@ -307,4 +307,6 @@ struct VehicleDiagnostics: Codable {
     var queue: [[String]]? = nil
     var fetchedAt: Date? = nil
     var basicFetchedAt: Date? = nil
+    var lowVoltageFetchedAt: Date? = nil
+    var imageAttemptedAt: Date? = nil
 }

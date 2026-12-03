@@ -42,4 +42,13 @@ var legacy = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
 for key in ["beganAt", "endedAt", "classification", "boundsConfirmed", "autoGroupingDisabled"] { legacy.removeValue(forKey: key) }
 let decoded = try decoder.decode(RecordedTrip.self, from: JSONSerialization.data(withJSONObject: legacy))
 expect(decoded.category == .unclassified, "Legacy trips migrate without lost data")
+
+let now = Date()
+expect(VehicleRefreshPolicy.isDue(lastAttempt: nil, lastSuccess: nil, now: now, remainingQuota: 40, onActivation: false), "Initial automatic fetch")
+expect(!VehicleRefreshPolicy.isDue(lastAttempt: now, lastSuccess: nil, now: now, remainingQuota: 40, onActivation: false), "No foreground request storm")
+expect(VehicleRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-301), lastSuccess: now.addingTimeInterval(-301), now: now, remainingQuota: 40, onActivation: false), "Foreground refresh after five minutes")
+expect(VehicleRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-61), lastSuccess: now.addingTimeInterval(-61), now: now, remainingQuota: 40, onActivation: true), "Foreground activation refresh after sixty seconds")
+expect(!VehicleRefreshPolicy.isDue(lastAttempt: nil, lastSuccess: nil, now: now, remainingQuota: 3, onActivation: true), "Reserve protects daily quota")
+expect(AppRuntimeLog.redact("Bearer abc123").contains("[redacted]"), "Log redacts bearer credentials")
+
 print("ALL MODEL CHECKS PASSED")

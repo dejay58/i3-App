@@ -16,6 +16,7 @@ extension VehicleStore {
     func classifyTrip(id: UUID, vin: String, category: TripClassification) {
         if cachedVIN == vin {
             guard let index = trips.firstIndex(where: { $0.id == id }) else { return }
+            logRuntime("Fahrtenbuch", "Zuordnung \(id): \(category.title)")
             trips[index].classification = category
             trips[index].manualGroupID = nil
             appendTripChange(index: index, text: "Zuordnung: \(category.title)")

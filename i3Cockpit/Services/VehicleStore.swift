@@ -38,6 +38,8 @@ final class VehicleStore: ObservableObject {
     @Published var availableVehicles: [VehicleMappingDto] = []
     @Published var isLoadingVehicles = false
 
+    @Published var runtimeEvents: [AppRuntimeEvent] = []
+    @Published var lastRefreshAttempt: Date?
     @Published var diagnostics = VehicleDiagnostics()
     @Published var isScanningDiagnostics = false
     @Published var diagnosticProgress: String?
@@ -98,6 +100,10 @@ final class VehicleStore: ObservableObject {
         if let basic = cachedBasicData {
             autoSelectI3VariantIfNeeded(from: basic)
         }
+        runtimeEvents = AppRuntimeLog.load()
+        client.onRuntimeEvent = { [weak self] message in self?.logRuntime("API", message) }
+        client.canMakeQuotaCall = { [weak self] in (self?.remainingDailyQuota ?? 0) > 0 }
+        logRuntime("App", "Start Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")")
         loadDiagnostics()
         TripNotificationService.shared.onClassification = { [weak self] id, vin, category in
             self?.classifyTrip(id: id, vin: vin, category: category)
@@ -289,7 +295,7 @@ final class VehicleStore: ObservableObject {
 
     // MARK: - Fahrzeugdaten aktualisieren (extrem sparsam mit dem 50/Tag-Kontingent!)
 
-    func refreshVehicleData(forceMetadataReload: Bool = false) async {
+    func refreshVehicleData(forceMetadataReload: Bool = false, retryAfterUnauthorized: Bool = true) async {
         guard authSession != nil else {
             if snapshot?.isDemoData == true {
                 snapshot = DemoDataFactory.makeSnapshot(settings: settings)
@@ -298,7 +304,13 @@ final class VehicleStore: ObservableObject {
         }
 
         guard !isRefreshing, !isLoadingVehicles, !isScanningDiagnostics else { return }
+        guard remainingDailyQuota > 0 else {
+            errorMessage = BMWAPIError.quotaExceeded.localizedDescription
+            return
+        }
         isRefreshing = true
+        lastRefreshAttempt = Date()
+        logRuntime("Aktualisierung", "Abruf gestartet; Restkontingent \(remainingDailyQuota)")
         errorMessage = nil
         defer { isRefreshing = false }
 
@@ -338,7 +350,8 @@ final class VehicleStore: ObservableObject {
             }
 
             // 3. Fahrzeugbild einmalig laden und lokal auf dem iPhone speichern
-            if vehicleImage == nil || forceMetadataReload {
+            if forceMetadataReload || (vehicleImage == nil && Date().timeIntervalSince(diagnostics.imageAttemptedAt ?? .distantPast) >= 86400) {
+                diagnostics.imageAttemptedAt = Date()
                 if let imgData = try? await client.fetchVehicleImage(vin: vin, accessToken: token, onQuotaCall: { [weak self] in
                     self?.recordQuotaCall()
                 }), let uiImg = UIImage(data: imgData) {
@@ -379,11 +392,13 @@ final class VehicleStore: ObservableObject {
             }
 
             diagnostics.telematics.merge(telematics) { _, new in new }
-            if remainingDailyQuota >= 4 {
+            if remainingDailyQuota >= 4 && (forceMetadataReload || Date().timeIntervalSince(diagnostics.lowVoltageFetchedAt ?? .distantPast) >= 3600) {
+                diagnostics.lowVoltageFetchedAt = Date()
                 let lowVoltageKeys = BMWDiagnosticCatalogue.descriptors.filter { $0.hasPrefix("vehicle.electricalSystem.battery.") }
                 if let voltageValues = try? await client.fetchDiagnosticBatch(vin: vin, descriptors: lowVoltageKeys,
                     accessToken: token, onQuotaCall: { [weak self] in self?.recordQuotaCall() }) {
                     diagnostics.telematics.merge(voltageValues) { _, new in new }
+                    diagnostics.lowVoltageFetchedAt = Date()
                 }
             }
             captureDiagnosticResponses()
@@ -422,29 +437,36 @@ final class VehicleStore: ObservableObject {
             self.snapshot = builtSnapshot
             self.statusBannerMessage = nil
             persistSnapshotAndLists()
+            logRuntime("Aktualisierung", "Erfolgreich: \(telematics.count) Werte, Fahrzeugzeit \(builtSnapshot.lastVehicleTimestamp?.description ?? "fehlt"), km \(builtSnapshot.odometerKm.map { String($0) } ?? "fehlt"), Fahrten \(trips.count)")
 
             // Historie beim Öffnen höchstens einmal pro Stunde prüfen, sowie nach Ladeende.
             let lastHistory = UserDefaults.standard.object(forKey: "i3cockpit.historyRefresh.\(vin)") as? Date ?? .distantPast
             let chargingEnded = previousRealSnapshot?.chargingState == .charging && builtSnapshot.chargingState != .charging
-            if forceMetadataReload || chargingSessions.isEmpty || chargingEnded || Date().timeIntervalSince(lastHistory) >= 3600 {
+            if forceMetadataReload || chargingEnded || Date().timeIntervalSince(lastHistory) >= 3600 {
                 await loadChargingHistory()
             }
         } catch BMWAPIError.unauthorized {
             // Einmalig Token-Refresh erzwingen
-            if let currentSession = authSession, currentSession.isRefreshTokenValid {
+            logRuntime("Fehler", "BMW-Abruf nicht autorisiert; Token-Erneuerung wird geprüft")
+            if retryAfterUnauthorized, let currentSession = authSession, currentSession.isRefreshTokenValid {
                 do {
                     let refreshed = try await client.refreshSession(currentSession)
                     KeychainHelper.saveSession(refreshed)
                     authSession = refreshed
                     errorMessage = nil
+                    isRefreshing = false
+                    logRuntime("Aktualisierung", "Token erneuert; wiederhole Fahrzeugabruf einmalig")
+                    await refreshVehicleData(forceMetadataReload: forceMetadataReload, retryAfterUnauthorized: false)
                 } catch {
                     errorMessage = error.localizedDescription
+                    logRuntime("Fehler", "Token-Erneuerung fehlgeschlagen")
                 }
             } else {
                 errorMessage = "BMW-Sitzung abgelaufen. Bitte im Tab „Setup“ einmal neu koppeln."
             }
         } catch {
             errorMessage = error.localizedDescription
+            logRuntime("Fehler", "Fahrzeugabruf: \(error.localizedDescription)")
         }
     }
 
@@ -793,6 +815,7 @@ final class VehicleStore: ObservableObject {
         newTrip.destination = Self.coordinateLabel(latitude: current.latitude, longitude: current.longitude)
         newTrip.boundsConfirmed = false
         trips.insert(newTrip, at: 0)
+        logRuntime("Fahrtenbuch", "Neuer Abschnitt \(newTrip.id): \(distance) km, Zuordnung offen")
         TripNotificationService.shared.notify(trip: newTrip, vin: current.vin)
     }
 

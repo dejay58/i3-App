@@ -1,8 +1,12 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct BMWTestAreaView: View {
     @EnvironmentObject private var store: VehicleStore
     @State private var search = ""
+    @State private var showLogExport = false
+    @State private var logExportError: String?
+    @State private var logDocument = TripLogDocument(data: Data())
 
     private var allKeys: [String] {
         let keys = Set(BMWDiagnosticCatalogue.descriptors).union(store.diagnostics.telematics.keys)
@@ -15,6 +19,22 @@ struct BMWTestAreaView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("Laufzeit-Log") {
+                    Button("Log exportieren (für Fehlersuche)") {
+                        do {
+                            logDocument = TripLogDocument(data: try store.runtimeLogData())
+                            showLogExport = true
+                        } catch { logExportError = error.localizedDescription }
+                    }
+                    Text("Ab dieser Version werden Abrufe, HTTP-Status, Fehler und Zuordnungen lokal protokolliert. Export enthält auch BMW-Rohdaten, FIN, Positionen und Fahrten. Nur bewusst teilen; keine Zugangstokens.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    ForEach(Array(store.runtimeEvents.suffix(8).reversed())) { event in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(event.date.formatted(date: .omitted, time: .standard)) · \(event.area)").font(.caption2)
+                            Text(event.message).font(.caption).textSelection(.enabled)
+                        }
+                    }
+                }
                 Section("BMW-Datentest") {
                     if let vin = store.cachedVIN { Text("FIN: \(vin)").font(.caption.monospaced()) }
                     Text("Dieser Bereich zeigt BMW-Werte unverändert – auch INVALID, fehlende Werte und alte Zeitstempel. Abrufzeit ist nicht Messzeit.")
@@ -74,6 +94,13 @@ struct BMWTestAreaView: View {
                 }
             }
             .navigationTitle("Testbereich")
+            .fileExporter(isPresented: $showLogExport, document: logDocument, contentType: .json,
+                          defaultFilename: "i3-Laufzeit-Log") { result in
+                if case .failure(let error) = result { logExportError = error.localizedDescription }
+            }
+            .alert("Log-Export", isPresented: Binding(get: { logExportError != nil }, set: { if !$0 { logExportError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(logExportError ?? "") }
             .searchable(text: $search, prompt: "Datenpunkt oder Wert suchen")
         }
     }

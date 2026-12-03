@@ -68,6 +68,8 @@ final class BMWCarDataClient {
         "vehicle.drivetrain.electricEngine.charging.status"
     ]
 
+    var onRuntimeEvent: ((String) -> Void)?
+    var canMakeQuotaCall: (() -> Bool)?
     var diagnosticResponses: [String: String] = [:]
 
     private let urlSession: URLSession
@@ -291,8 +293,10 @@ final class BMWCarDataClient {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = try JSONEncoder().encode(payload)
 
+        guard canMakeQuotaCall?() != false else { throw BMWAPIError.quotaExceeded }
         await onQuotaCall()
         let (data, response) = try await urlSession.data(for: request)
+        onRuntimeEvent?("\(request.httpMethod ?? "GET") \(request.url?.lastPathComponent ?? "API") HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0), \(data.count) Bytes")
         try validateAPIResponse(data: data, response: response)
         return try JSONDecoder().decode(ContainerDetailsDto.self, from: data)
     }
@@ -393,8 +397,10 @@ final class BMWCarDataClient {
         request.setValue(acceptHeader, forHTTPHeaderField: "Accept")
         request.setValue("de-DE", forHTTPHeaderField: "Accept-Language")
 
+        guard canMakeQuotaCall?() != false else { throw BMWAPIError.quotaExceeded }
         await onQuotaCall()
         let (data, response) = try await urlSession.data(for: request)
+        onRuntimeEvent?("\(request.httpMethod ?? "GET") \(request.url?.lastPathComponent ?? "API") HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0), \(data.count) Bytes")
         try validateAPIResponse(data: data, response: response)
         if let object = try? JSONSerialization.jsonObject(with: data),
            let pretty = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
