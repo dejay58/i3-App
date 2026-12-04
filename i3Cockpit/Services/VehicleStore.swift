@@ -508,6 +508,17 @@ final class VehicleStore: ObservableObject {
                 chargingSessions = []
             }
 
+            let estimatorKey = "i3cockpit.chargePowerEstimator.\(vin)"
+            let estimatorData = UserDefaults.standard.data(forKey: estimatorKey)
+            var estimator = estimatorData.flatMap { try? JSONDecoder().decode(ChargingPowerEstimatorState.self, from: $0) }
+                ?? ChargingPowerEstimatorState()
+            // Seed from an already stored charging reading after the app update.
+            if estimator.anchor == nil, let previousRealSnapshot {
+                estimator.advance(previousRealSnapshot.chargingPowerSample(capacityKWh: settings.effectiveNetCapacityKWh), now: Date())
+            }
+            estimator.advance(builtSnapshot.chargingPowerSample(capacityKWh: settings.effectiveNetCapacityKWh), now: Date())
+            builtSnapshot.estimatedChargingPower = estimator.estimate
+            if let data = try? JSONEncoder().encode(estimator) { UserDefaults.standard.set(data, forKey: estimatorKey) }
             self.snapshot = builtSnapshot
             self.statusBannerMessage = hasNew ? nil : "BMW hat keine neueren Fahrzeugdaten geliefert. Der Datenstand bleibt unverändert."
             persistSnapshotAndLists()

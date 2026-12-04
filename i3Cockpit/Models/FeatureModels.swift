@@ -228,3 +228,56 @@ enum ChargingPowerResolver {
         return ChargingPowerReading(kilowatts: kilowatts, timestamp: entry?.parsedDate)
     }
 }
+
+struct ChargingPowerSample: Codable, Equatable {
+    let percent: Double
+    let timestamp: Date
+    let capacityKWh: Double
+    let source: String
+    let odometerKm: Double?
+}
+
+struct EstimatedChargingPower: Codable, Equatable {
+    let kilowatts: Double
+    let from: Date
+    let to: Date
+    let fromPercent: Double
+    let toPercent: Double
+    let capacityKWh: Double
+}
+
+struct ChargingPowerEstimatorState: Codable, Equatable {
+    var anchor: ChargingPowerSample?
+    var estimate: EstimatedChargingPower?
+
+    mutating func advance(_ sample: ChargingPowerSample?, now: Date) {
+        if let old = estimate, now.timeIntervalSince(old.to) > 90 * 60 { estimate = nil }
+        guard let sample, sample.percent.isFinite, (0...100).contains(sample.percent),
+              sample.capacityKWh.isFinite, (8...60).contains(sample.capacityKWh),
+              sample.timestamp <= now.addingTimeInterval(60) else {
+            anchor = nil; estimate = nil; return
+        }
+        guard let previous = anchor else { anchor = sample; estimate = nil; return }
+        if sample.timestamp < previous.timestamp { return }
+        if sample == previous { return } // Polling the same BMW reading is not a new measurement.
+        let elapsed = sample.timestamp.timeIntervalSince(previous.timestamp)
+        let moved: Bool
+        if let old = previous.odometerKm, let new = sample.odometerKm { moved = abs(new - old) > 0.2 }
+        else { moved = false }
+        guard elapsed > 0, elapsed <= 90 * 60, !moved,
+              sample.source == previous.source,
+              abs(sample.capacityKWh - previous.capacityKWh) <= 0.01,
+              sample.percent >= previous.percent else {
+            anchor = sample; estimate = nil; return
+        }
+        let gain = sample.percent - previous.percent
+        guard elapsed >= 5 * 60, gain >= 0.5 else { return }
+        let power = sample.capacityKWh * gain / 100 / (elapsed / 3600)
+        guard power.isFinite, power > 0, power <= 70 else {
+            anchor = sample; estimate = nil; return
+        }
+        estimate = EstimatedChargingPower(kilowatts: power, from: previous.timestamp, to: sample.timestamp,
+            fromPercent: previous.percent, toPercent: sample.percent, capacityKWh: sample.capacityKWh)
+        anchor = sample
+    }
+}
