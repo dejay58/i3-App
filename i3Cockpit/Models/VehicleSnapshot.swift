@@ -186,6 +186,8 @@ struct RecordedTrip: Codable, Identifiable, Equatable {
     var destination: String? = nil
     var classification: TripClassification? = nil
     var businessPurpose: String? = nil
+    var customName: String? = nil
+    var groupTitle: TripGroupTitle? = nil
     var manualGroupID: UUID? = nil
     var autoGroupingDisabled: Bool? = nil
     var boundsConfirmed: Bool? = nil

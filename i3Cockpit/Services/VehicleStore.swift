@@ -24,6 +24,7 @@ final class VehicleStore: ObservableObject {
     // Ladezustände & Meldungen
     @Published var isRefreshing: Bool = false
     @Published var isLoadingChargingHistory: Bool = false
+    @Published var tripArchiveRevision = 0
     @Published var lastRefreshSummary: String?
     @Published var statusBannerMessage: String?
     @Published var errorMessage: String?

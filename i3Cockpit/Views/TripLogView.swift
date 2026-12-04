@@ -65,6 +65,7 @@ struct TripLogView: View {
                                 } label: {
                                     TripGroupRow(group: group)
                                 }
+                                TripNameEditorLink(group: group)
                                 TripPlacesMapLink(group: group)
                                 if !selecting {
                                     TripClassificationButtons(ids: Set(group.entries.map { $0.id }))
@@ -149,9 +150,12 @@ struct TripGroupRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(group.category.title).font(.subheadline.weight(.semibold))
+                Text(TripNaming.title(for: group)).font(.subheadline.weight(.semibold))
                 Spacer()
                 Text(String(format: "%.1f km", group.distanceKm)).monospacedDigit()
+            }
+            if TripNaming.customTitle(for: group) != nil {
+                Text(group.category.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
             Text("\(group.first.startTime.formatted(date: .abbreviated, time: .shortened)) → \(group.last.endTime.formatted(date: .abbreviated, time: .shortened))")
                 .font(.caption)
@@ -176,12 +180,11 @@ struct TripGroupDetailView: View {
     private var entries: [RecordedTrip] { store.trips.filter { ids.contains($0.id) }.sorted { $0.startTime < $1.startTime } }
     var body: some View {
         List {
-            Section("Zuordnung für ausgewählte Abschnitte") {
-                ForEach(TripClassification.allCases) { category in
-                    Button(category.title) {
-                        guard let vin = store.cachedVIN else { return }
-                        for trip in entries { store.classifyTrip(id: trip.id, vin: vin, category: category) }
-                    }
+            if !entries.isEmpty {
+                Section("Name & Zuordnung") {
+                    Text(TripNaming.title(for: TripLogGroup(entries: entries))).font(.headline)
+                    TripNameEditorLink(group: TripLogGroup(entries: entries))
+                    TripClassificationButtons(ids: ids)
                 }
             }
             Section("Einzelabschnitte bearbeiten") {
@@ -189,6 +192,8 @@ struct TripGroupDetailView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Button { editingTrip = trip } label: { TripGroupRow(group: TripLogGroup(entries: [trip])) }
                             .buttonStyle(.borderless)
+                        TripNameEditorLink(group: TripLogGroup(entries: [trip]))
+                        TripClassificationButtons(ids: [trip.id])
                         TripPlacesMapLink(group: TripLogGroup(entries: [trip]))
                     }
                 }
@@ -217,6 +222,7 @@ struct TripEditorView: View {
         NavigationStack {
             Form {
                 Section("Fahrt") {
+                    TextField("Fahrtname (leer = Standard)", text: Binding(get: { trip.customName ?? "" }, set: { trip.customName = $0 }))
                     Picker("Zuordnung", selection: Binding(get: { trip.category }, set: { trip.classification = $0 })) {
                         ForEach(TripClassification.allCases) { Text($0.title).tag($0) }
                     }

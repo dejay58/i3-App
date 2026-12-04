@@ -5,23 +5,39 @@ struct TripClassificationButtons: View {
     @EnvironmentObject private var store: VehicleStore
     let ids: Set<UUID>
 
+    var vin: String? = nil
+    private var entries: [RecordedTrip] {
+        let selectedVIN = vin ?? store.cachedVIN
+        guard let selectedVIN else { return [] }
+        if selectedVIN == store.cachedVIN { return store.trips.filter { ids.contains($0.id) } }
+        return ids.compactMap { store.tripForNotification(TripNotificationTarget(tripID: $0, vin: selectedVIN)) }
+    }
+    private var selected: TripClassification? { TripClassificationSelection.selected(entries: entries, ids: ids) }
+    private var business: Bool { selected == .dronePix || selected == .pruefen }
     var body: some View {
-        HStack(spacing: 12) {
-            Button { assign(.personal) } label: { Label("Privat", systemImage: "person.fill") }
-                .buttonStyle(.bordered)
+        HStack(spacing: 10) {
+            Button { assign(.personal) } label: {
+                Label("Privat", systemImage: selected == .personal ? "checkmark.circle.fill" : "person.fill")
+                    .fontWeight(selected == .personal ? .bold : .regular)
+                    .padding(9).background(selected == .personal ? theme.accent.opacity(0.22) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected == .personal ? theme.accent : Color.clear, lineWidth: 2))
+            }.accessibilityAddTraits(selected == .personal ? .isSelected : [])
             Menu {
-                Button("DronePix") { assign(.dronePix) }
-                Button("Prüfen") { assign(.pruefen) }
-            } label: { Label("Geschäftlich", systemImage: "briefcase.fill") }
-                .buttonStyle(.bordered)
-        }
-        .controlSize(.small)
-        .disabled(store.cachedVIN == nil)
+                Button { assign(.dronePix) } label: { Label("DronePix", systemImage: selected == .dronePix ? "checkmark.circle.fill" : "briefcase") }
+                Button { assign(.pruefen) } label: { Label("Prüfen", systemImage: selected == .pruefen ? "checkmark.circle.fill" : "briefcase") }
+            } label: {
+                Label(business ? "Geschäftlich · \(selected?.title ?? "")" : "Geschäftlich", systemImage: business ? "checkmark.circle.fill" : "briefcase.fill")
+                    .fontWeight(business ? .bold : .regular)
+                    .padding(9).background(business ? theme.accent.opacity(0.22) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(business ? theme.accent : Color.clear, lineWidth: 2))
+            }.accessibilityAddTraits(business ? .isSelected : [])
+        }.font(.caption).buttonStyle(.borderless)
+            .disabled((vin ?? store.cachedVIN) == nil || (vin == nil && store.snapshot?.isDemoData == true))
     }
 
     private func assign(_ category: TripClassification) {
-        guard let vin = store.cachedVIN else { return }
-        for id in ids { store.classifyTrip(id: id, vin: vin, category: category) }
+        guard let selectedVIN = vin ?? store.cachedVIN else { return }
+        store.classifyTripEntries(ids: ids, vin: selectedVIN, category: category)
     }
 }
 

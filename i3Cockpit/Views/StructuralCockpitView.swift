@@ -257,7 +257,7 @@ struct StructuralCockpitView: View {
     private var timelineEvents: [JourneyEvent] {
         let trips = store.trips.map { trip in
             JourneyEvent(id: "trip-" + trip.id.uuidString, date: trip.startTime,
-                title: TripRouteSummary.make(entries: [trip], places: store.namedPlaces)?.text ?? "Fahrt",
+                title: TripNaming.clean(trip.customName) ?? TripRouteSummary.make(entries: [trip], places: store.namedPlaces)?.text ?? "Fahrt",
                 detail: String(format: "%.1f km · %@", trip.distanceKm, trip.category.title), trip: trip)
         }
         let charges = store.chargingSessions.map { charge in

@@ -14,15 +14,9 @@ struct NotificationTripDetailView: View {
                     Text(String(format: "%.1f → %.1f km · %.1f km", trip.startOdometerKm, trip.endOdometerKm, trip.distanceKm))
                         .font(.subheadline.monospaced())
                     Text("Aktuell: \(trip.category.title)").font(.subheadline.weight(.semibold))
-                    HStack(spacing: 12) {
-                        Button { assign(.personal) } label: { Label("Privat", systemImage: "person.fill") }
-                            .buttonStyle(.borderedProminent)
-                        Menu {
-                            Button("DronePix") { assign(.dronePix) }
-                            Button("Prüfen") { assign(.pruefen) }
-                        } label: { Label("Geschäftlich", systemImage: "briefcase.fill") }
-                            .buttonStyle(.bordered)
-                    }
+                    Text(TripNaming.title(for: TripLogGroup(entries: [trip]))).font(.headline)
+                    TripNameEditorLink(group: TripLogGroup(entries: [trip]), vin: target.vin)
+                    TripClassificationButtons(ids: [trip.id], vin: target.vin)
                 }
                 Section("Abfahrt & Ankunft") {
                     TripPlacesMapLink(group: TripLogGroup(entries: [trip]))
@@ -43,6 +37,7 @@ struct NotificationTripDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: target.id) { reload() }
         .onChange(of: store.trips) { _, _ in reload() }
+        .onChange(of: store.tripArchiveRevision) { _, _ in reload() }
     }
 
     private func reload() { trip = store.tripForNotification(target) }

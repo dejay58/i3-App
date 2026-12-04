@@ -8,6 +8,36 @@ extension VehicleStore {
 
     var tripLogGroups: [TripLogGroup] { TripGrouping.groups(for: trips) }
 
+    func classifyTripEntries(ids: Set<UUID>, vin: String, category: TripClassification) {
+        if cachedVIN == vin {
+            guard snapshot?.isDemoData != true else { return }
+            trips = TripClassificationSelection.applying(entries: trips, ids: ids, category: category)
+            persistSnapshotAndLists()
+        } else {
+            let key = "i3cockpit.trips.vehicle.\(vin)"
+            guard let data = UserDefaults.standard.data(forKey: key),
+                  let entries = try? JSONDecoder().decode([RecordedTrip].self, from: data),
+                  let updated = try? JSONEncoder().encode(TripClassificationSelection.applying(entries: entries, ids: ids, category: category)) else { return }
+            UserDefaults.standard.set(updated, forKey: key)
+            tripArchiveRevision += 1
+        }
+    }
+
+    func renameTripEntries(ids: Set<UUID>, vin: String, name: String) {
+        if cachedVIN == vin {
+            guard snapshot?.isDemoData != true else { return }
+            trips = TripNaming.rename(trips, ids: ids, name: name)
+            persistSnapshotAndLists()
+        } else {
+            let key = "i3cockpit.trips.vehicle.\(vin)"
+            guard let data = UserDefaults.standard.data(forKey: key),
+                  let entries = try? JSONDecoder().decode([RecordedTrip].self, from: data),
+                  let updated = try? JSONEncoder().encode(TripNaming.rename(entries, ids: ids, name: name)) else { return }
+            UserDefaults.standard.set(updated, forKey: key)
+            tripArchiveRevision += 1
+        }
+    }
+
     static func coordinateLabel(latitude: Double?, longitude: Double?) -> String? {
         guard let latitude, let longitude else { return nil }
         return String(format: "%.6f, %.6f (BMW-Position beim Abruf)", latitude, longitude)
@@ -17,6 +47,7 @@ extension VehicleStore {
         if cachedVIN == vin {
             guard let index = trips.firstIndex(where: { $0.id == id }) else { return }
             logRuntime("Fahrtenbuch", "Zuordnung \(id): \(category.title)")
+            if trips[index].category == category { return }
             trips[index].classification = category
             trips[index].manualGroupID = nil
             appendTripChange(index: index, text: "Zuordnung: \(category.title)")
@@ -26,6 +57,7 @@ extension VehicleStore {
             guard let data = UserDefaults.standard.data(forKey: key),
                   var stored = try? JSONDecoder().decode([RecordedTrip].self, from: data),
                   let index = stored.firstIndex(where: { $0.id == id }) else { return }
+            if stored[index].category == category { return }
             stored[index].classification = category
             stored[index].manualGroupID = nil
             var changes = stored[index].changeHistory ?? []
@@ -51,6 +83,7 @@ extension VehicleStore {
         }
         let original = trips[index]
         var saved = updated
+        saved.customName = TripNaming.clean(saved.customName)
         saved.startCoordinate = updated.startCoordinate ?? original.resolvedStartCoordinate
         saved.endCoordinate = updated.endCoordinate ?? original.resolvedEndCoordinate
         saved.originalStartOdometerKm = original.originalStartOdometerKm ?? original.startOdometerKm
@@ -97,11 +130,11 @@ extension VehicleStore {
     func tripCSV(grouped: Bool) -> String {
         func escape(_ value: String) -> String { "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
         let date = ISO8601DateFormatter()
-        var rows = [["FIN", "IDs", "Zuordnung", "Zeit von", "Zeit bis", "km Start", "km Ende", "Distanz km", "Startort", "Zielort", "Route", "Zweck", "Einzelabschnitte", "Datenqualität"]]
+        var rows = [["FIN", "IDs", "Name", "Zuordnung", "Zeit von", "Zeit bis", "km Start", "km Ende", "Distanz km", "Startort", "Zielort", "Route", "Zweck", "Einzelabschnitte", "Datenqualität"]]
         let groups = grouped ? tripLogGroups : trips.sorted { $0.startTime < $1.startTime }.map { TripLogGroup(entries: [$0]) }
         for group in groups.sorted(by: { $0.first.startTime < $1.first.startTime }) {
             let first = group.first, last = group.last
-            rows.append([cachedVIN ?? "", group.entries.map { $0.id.uuidString }.joined(separator: ","), group.category.title,
+            rows.append([cachedVIN ?? "", group.entries.map { $0.id.uuidString }.joined(separator: ","), TripNaming.title(for: group), group.category.title,
                 date.string(from: first.startTime), date.string(from: last.endTime),
                 String(format: "%.1f", first.startOdometerKm), String(format: "%.1f", last.endOdometerKm),
                 String(format: "%.1f", group.distanceKm), placeName(coordinate: first.resolvedStartCoordinate, fallback: first.startPlace), placeName(coordinate: last.resolvedEndCoordinate, fallback: last.destination), routeSummary(for: group),
