@@ -86,6 +86,16 @@ struct VehicleSnapshot: Codable, Equatable {
     var fetchedAt: Date
     var rawDescriptors: [RawDescriptorItem]
 
+    var powerReceivedInLastResponse: Bool? = nil
+    var resolvedChargingPower: ChargingPowerReading? {
+        if isDemoData, chargingState == .charging, let chargingPowerKW {
+            return ChargingPowerReading(kilowatts: chargingPowerKW, timestamp: fetchedAt)
+        }
+        guard let item = rawDescriptors.first(where: { $0.key == ChargingPowerResolver.descriptor }) else { return nil }
+        let entry = TelematicDataEntryDto(value: FlexibleString(item.value), unit: item.unit,
+            timestamp: item.timestamp.map { ISO8601DateParser.formatPreciseUTC($0) })
+        return ChargingPowerResolver.resolve(entry, isCharging: chargingState == .charging)
+    }
     var socReading: SoCReading? = nil
     var lastResponseHadNewData: Bool? = nil
 

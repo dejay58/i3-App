@@ -207,3 +207,24 @@ enum TelematicsFreshness {
         return result
     }
 }
+
+struct ChargingPowerReading: Equatable {
+    let kilowatts: Double
+    let timestamp: Date?
+}
+
+enum ChargingPowerResolver {
+    static let descriptor = "vehicle.powertrain.electric.battery.charging.power"
+    static func resolve(_ entry: TelematicDataEntryDto?, isCharging: Bool) -> ChargingPowerReading? {
+        guard isCharging, let number = entry?.doubleValue, number.isFinite, number >= 0 else { return nil }
+        let unit = entry?.unit?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let kilowatts: Double
+        switch unit {
+        case "w", "watt", nil, "": kilowatts = number / 1000 // BMW catalogue specifies W for this descriptor.
+        case "kw", "kilowatt": kilowatts = number
+        default: return nil
+        }
+        guard kilowatts <= 100 else { return nil } // Above i3 capabilities; reject invalid placeholders.
+        return ChargingPowerReading(kilowatts: kilowatts, timestamp: entry?.parsedDate)
+    }
+}

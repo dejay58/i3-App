@@ -16,6 +16,7 @@ struct StructuralCockpitView: View {
                     quota
                     if let snapshot = store.snapshot {
                         SoCFreshnessView(snapshot: snapshot)
+                        ChargingPowerCard(snapshot: snapshot)
                         switch store.design {
                         case .vehicle: orbit(snapshot)
                         case .gauges: instruments(snapshot)
@@ -308,7 +309,6 @@ struct StructuralCockpitView: View {
         HStack {
             Label(snapshot.chargingState.titleDE, systemImage: snapshot.chargingState.sfSymbol)
             Spacer()
-            if snapshot.chargingState == .charging, let power = snapshot.chargingPowerKW { Text(String(format: "%.1f kW", power)).monospacedDigit() }
         }.font(.subheadline).padding(14).background(theme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
     }
 }

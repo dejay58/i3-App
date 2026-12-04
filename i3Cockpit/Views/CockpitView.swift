@@ -24,6 +24,7 @@ struct CockpitView: View {
                     if let snap = store.snapshot {
                         vehicleHeaderCard(snap)
                         SoCFreshnessView(snapshot: snap)
+                        ChargingPowerCard(snapshot: snap)
                         if store.design == .classic { socAndRangeHeroCard(snap) }
                         else { alternativeHero(snap) }
                         statusGrid(snap)
@@ -140,7 +141,6 @@ struct CockpitView: View {
             }.font(.caption2).foregroundStyle(.secondary)
             if snap.chargingState == .charging {
                 HStack {
-                    if let power = snap.chargingPowerKW { Text(String(format: "%.1f kW", power)) }
                     if let minutes = snap.remainingChargingMinutes { Text("Noch " + Self.formatMinutes(minutes)) }
                 }.font(.subheadline)
             }
@@ -339,11 +339,6 @@ struct CockpitView: View {
                 Spacer()
 
                 if snap.chargingState == .charging {
-                    if let kw = snap.chargingPowerKW {
-                        Text(String(format: "%.1f kW", kw))
-                            .font(.subheadline.monospacedDigit().weight(.bold))
-                            .foregroundStyle(.green)
-                    }
                     if let mins = snap.remainingChargingMinutes {
                         Text("· \(Self.formatMinutes(mins))")
                             .font(.caption)

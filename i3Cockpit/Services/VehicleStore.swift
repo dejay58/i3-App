@@ -487,6 +487,7 @@ final class VehicleStore: ObservableObject {
                 tyreOK: tyreOK
             )
 
+            builtSnapshot.powerReceivedInLastResponse = ChargingPowerResolver.resolve(telematics[ChargingPowerResolver.descriptor], isCharging: builtSnapshot.chargingState == .charging) != nil
             builtSnapshot.socReading = socReading
             builtSnapshot.socPercent = socReading!.percent
             builtSnapshot.lastResponseHadNewData = hasNew
@@ -789,12 +790,8 @@ final class VehicleStore: ObservableObject {
             chargingState = .unknown
         }
 
-        // Ladeleistung: BMW sendet in Watt (oder kW), nur gültig solange aktiv geladen wird
-        var powerKW: Double? = nil
-        if chargingState == .charging, let rawPower = telematics["vehicle.powertrain.electric.battery.charging.power"]?.doubleValue {
-            let unit = telematics["vehicle.powertrain.electric.battery.charging.power"]?.unit?.lowercased() ?? "w"
-            powerKW = (unit == "kw" || rawPower < 100.0) ? rawPower : (rawPower / 1000.0)
-        }
+        // Unit decides conversion; e.g. 50 W is 0.05 kW, never 50 kW.
+        let powerKW = ChargingPowerResolver.resolve(telematics[ChargingPowerResolver.descriptor], isCharging: chargingState == .charging)?.kilowatts
 
         let remMinutes: Int?
         if let mins = telematics["vehicle.drivetrain.electricEngine.charging.timeToFullyCharged"]?.doubleValue, mins > 0 {

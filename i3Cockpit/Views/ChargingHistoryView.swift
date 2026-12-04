@@ -47,6 +47,9 @@ struct ChargingHistoryView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    if let snapshot = store.snapshot, snapshot.chargingState == .charging {
+                        ChargingPowerCard(snapshot: snapshot)
+                    }
                     VStack(alignment: .leading, spacing: 8) {
                         Picker("Zeitraum", selection: $period) {
                             ForEach(ChargePeriod.allCases) { Text($0.title).tag($0) }
