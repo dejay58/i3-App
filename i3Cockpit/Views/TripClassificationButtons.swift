@@ -26,7 +26,7 @@ struct TripClassificationButtons: View {
                 Button { assign(.dronePix) } label: { Label("DronePix", systemImage: selected == .dronePix ? "checkmark.circle.fill" : "briefcase") }
                 Button { assign(.pruefen) } label: { Label("Prüfen", systemImage: selected == .pruefen ? "checkmark.circle.fill" : "briefcase") }
             } label: {
-                Label(business ? "Geschäftlich · \(selected?.title ?? "")" : "Geschäftlich", systemImage: business ? "checkmark.circle.fill" : "briefcase.fill")
+                Label(business ? (selected?.title ?? "Geschäftlich") : "Geschäftlich", systemImage: business ? "checkmark.circle.fill" : "briefcase.fill")
                     .fontWeight(business ? .bold : .regular)
                     .padding(9).background(business ? theme.accent.opacity(0.22) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(business ? theme.accent : Color.clear, lineWidth: 2))
