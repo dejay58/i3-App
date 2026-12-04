@@ -1,5 +1,5 @@
 name: Upload to TestFlight
-run-name: TestFlight ${{ inputs.marketing_version || '1.3.0' }} · ${{ inputs.runner || 'xcode-27' }} · ${{ github.event_name }}
+run-name: TestFlight ${{ inputs.marketing_version || '1.3.1' }} · ${{ inputs.runner || 'xcode-27' }} · ${{ github.event_name }}
 
 on:
   schedule:
@@ -10,7 +10,7 @@ on:
       marketing_version:
         description: "App-Version (z. B. 1.0.0)"
         required: false
-        default: "1.3.0"
+        default: "1.3.1"
       runner:
         description: "Runner-Pool"
         required: true
@@ -114,6 +114,14 @@ jobs:
             Tests/main.swift -o "$RUNNER_TEMP/model-checks"
           "$RUNNER_TEMP/model-checks"
 
+      - name: HTTP-Cache und SoC-Netzwerkpfad ohne BMW-Zugriff testen
+        run: |
+          swiftc -swift-version 5 -parse-as-library \
+            i3Cockpit/Models/*.swift \
+            i3Cockpit/Services/BMWCarDataClient.swift \
+            Tests/NetworkPolicyChecks.swift -o "$RUNNER_TEMP/network-checks"
+          "$RUNNER_TEMP/network-checks"
+
       - name: Prüfen ob ASC_KEY_P8 Secret hinterlegt ist
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -154,7 +162,7 @@ jobs:
         env:
           SECRET_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           SECRET_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
-          MARKETING_VER: ${{ inputs.marketing_version || '1.3.0' }}
+          MARKETING_VER: ${{ inputs.marketing_version || '1.3.1' }}
         run: |
           APPLE_TEAM_ID="${SECRET_TEAM_ID:-H4JX7W5JSY}"
           APP_BUNDLE_ID="${SECRET_BUNDLE_ID:-at.dejay58.i3cockpit}"

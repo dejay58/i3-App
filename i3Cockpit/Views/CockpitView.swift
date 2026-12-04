@@ -23,6 +23,7 @@ struct CockpitView: View {
                     if store.isConnectedToBMW { dailyQuotaCard }
                     if let snap = store.snapshot {
                         vehicleHeaderCard(snap)
+                        SoCFreshnessView(snapshot: snap)
                         if store.design == .classic { socAndRangeHeroCard(snap) }
                         else { alternativeHero(snap) }
                         statusGrid(snap)
@@ -205,7 +206,7 @@ struct CockpitView: View {
                             .foregroundStyle(theme.accent)
 
                         if let ts = snap.lastVehicleTimestamp {
-                            Text("Auto: \(ts.formatted(.relative(presentation: .named)))")
+                            Text("Neuester Feldwert: \(ts.formatted(.relative(presentation: .named)))")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }

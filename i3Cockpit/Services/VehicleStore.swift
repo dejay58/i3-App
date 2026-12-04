@@ -24,6 +24,7 @@ final class VehicleStore: ObservableObject {
     // Ladezustände & Meldungen
     @Published var isRefreshing: Bool = false
     @Published var isLoadingChargingHistory: Bool = false
+    @Published var lastRefreshSummary: String?
     @Published var statusBannerMessage: String?
     @Published var errorMessage: String?
 
@@ -346,10 +347,17 @@ final class VehicleStore: ObservableObject {
             return
         }
 
-        guard !isRefreshing, !isLoadingVehicles, !isScanningDiagnostics else { return }
+        guard !isRefreshing, !isLoadingVehicles, !isLoadingChargingHistory, !isScanningDiagnostics else { return }
         guard remainingDailyQuota > 0 else {
             errorMessage = BMWAPIError.quotaExceeded.localizedDescription
             return
+        }
+        let quotaBefore = quotaTracker.activeCount()
+        var refreshOutcome = "Abruf nicht abgeschlossen"
+        defer {
+            let used = max(0, quotaTracker.activeCount() - quotaBefore)
+            lastRefreshSummary = "\(refreshOutcome) · \(used) API-Abruf(e)"
+            logRuntime("Abrufbilanz", lastRefreshSummary ?? "")
         }
         let previousAutomaticState = automaticRefreshActive
         automaticRefreshActive = automatic
@@ -387,7 +395,7 @@ final class VehicleStore: ObservableObject {
             UserDefaults.standard.set(lastRefreshAttempt, forKey: "i3cockpit.lastRefreshAttempt.\(vin)")
 
             // 2. Basisdaten einmalig laden & BMW i3 Variante automatisch erkennen
-            if cachedBasicData == nil || forceMetadataReload || Date().timeIntervalSince(diagnostics.basicFetchedAt ?? .distantPast) >= 86400 {
+            if cachedBasicData == nil || forceMetadataReload || (automatic && Date().timeIntervalSince(diagnostics.basicFetchedAt ?? .distantPast) >= 86400) {
                 if let basic = try? await client.fetchBasicData(vin: vin, accessToken: token, onQuotaCall: { [weak self] in
                     self?.recordQuotaCall()
                 }) {
@@ -401,7 +409,7 @@ final class VehicleStore: ObservableObject {
             }
 
             // 3. Fahrzeugbild einmalig laden und lokal auf dem iPhone speichern
-            if forceMetadataReload || (vehicleImage == nil && Date().timeIntervalSince(diagnostics.imageAttemptedAt ?? .distantPast) >= 86400) {
+            if forceMetadataReload || (automatic && vehicleImage == nil && Date().timeIntervalSince(diagnostics.imageAttemptedAt ?? .distantPast) >= 86400) {
                 diagnostics.imageAttemptedAt = Date()
                 if let imgData = try? await client.fetchVehicleImage(vin: vin, accessToken: token, onQuotaCall: { [weak self] in
                     self?.recordQuotaCall()
@@ -424,7 +432,8 @@ final class VehicleStore: ObservableObject {
                 UserDefaults.standard.set(cid, forKey: StorageKeys.cachedContainerId)
             }
 
-            // 5. Eigentlicher Telematik-Abruf (im Alltag der EINZIGE verbrauchte Call!)
+            // 5. Haupt-Telematik. Manuell keine fälligen Zusatzdaten anhängen.
+            // Ersteinrichtung/Containerreparatur oder Auth-Retry können mehr Calls benötigen.
             let telematics: [String: TelematicDataEntryDto]
             do {
                 telematics = try await client.fetchTelematicData(vin: vin, containerId: containerId, accessToken: token) { [weak self] in
@@ -442,8 +451,23 @@ final class VehicleStore: ObservableObject {
                 }
             }
 
-            diagnostics.telematics.merge(telematics) { _, new in new }
-            if remainingDailyQuota >= 8 && LowVoltageRefreshPolicy.isDue(
+            captureDiagnosticResponses()
+            guard telematics.values.contains(where: { $0.cleanString != nil }) else {
+                refreshOutcome = "Keine verwertbaren Fahrzeugwerte geliefert; bisheriger Stand bleibt erhalten"
+                throw BMWAPIError.noUsableVehicleData
+            }
+            let previous = snapshot.flatMap { !$0.isDemoData && $0.vin == vin ? $0 : nil }
+            let oldReadings = previous?.rawDescriptors ?? []
+            let hasNew = TelematicsFreshness.hasNewData(telematics, previous: oldReadings)
+            let socReading = SoCResolver.resolve(telematics, previous: previous?.resolvedSoCReading)
+            guard socReading != nil else {
+                refreshOutcome = "Keine verwertbare SoC-Quelle geliefert; bisheriger Stand bleibt erhalten"
+                throw BMWAPIError.noUsableVehicleData
+            }
+            let effectiveValues = TelematicsFreshness.merging(telematics, previous: oldReadings)
+            diagnostics.telematics.merge(effectiveValues) { _, new in new }
+            logRuntime("SoC", "Quelle=\(socReading?.source ?? "fehlt"), Wert=\(socReading?.percent.description ?? "fehlt"), Datenzeit=\(socReading?.timestamp?.description ?? "unbekannt"); gültige Quellwerte in Antwort=\(SoCResolver.sources.filter { telematics[$0]?.doubleValue != nil }.count)")
+            if automatic && remainingDailyQuota >= 8 && LowVoltageRefreshPolicy.isDue(
                 lastAttempt: lastLowVoltageAttempt, now: Date(), enabled: settings.automaticLowVoltageEnabled ?? true) {
                 await fetchLowVoltageData(vin: vin, token: token)
             }
@@ -454,13 +478,25 @@ final class VehicleStore: ObservableObject {
             let tyreSummary = snapshot?.isDemoData == false ? snapshot?.tireSummary : nil
             let tyreOK = snapshot?.isDemoData == false ? (snapshot?.tireStatusOK ?? true) : true
             let previousRealSnapshot = (snapshot?.isDemoData == false) ? snapshot : nil
-            let builtSnapshot = buildSnapshot(
+            var builtSnapshot = buildSnapshot(
                 vin: vin,
                 basic: cachedBasicData,
-                telematics: telematics,
+                telematics: effectiveValues,
                 tyreSummary: tyreSummary,
                 tyreOK: tyreOK
             )
+
+            builtSnapshot.socReading = socReading
+            builtSnapshot.socPercent = socReading!.percent
+            builtSnapshot.lastResponseHadNewData = hasNew
+            let receivedSoC = SoCResolver.resolve(telematics)
+            let priorSoC = previous?.resolvedSoCReading
+            let socUpdated = receivedSoC.map { received in
+                guard let priorSoC else { return true }
+                if let oldTime = priorSoC.timestamp, (received.timestamp ?? .distantPast) < oldTime { return false }
+                return received.percent != priorSoC.percent || (received.timestamp ?? .distantPast) > (priorSoC.timestamp ?? .distantPast)
+            } ?? false
+            refreshOutcome = socUpdated ? "SoC-Meldung erhalten (Datenzeit beachten)" : "Keine neuere SoC-Meldung erhalten"
 
             // Automatische Fahrtenbuch-Aufzeichnung bei gestiegenem Kilometerstand
             if let prev = previousRealSnapshot {
@@ -471,14 +507,14 @@ final class VehicleStore: ObservableObject {
             }
 
             self.snapshot = builtSnapshot
-            self.statusBannerMessage = nil
+            self.statusBannerMessage = hasNew ? nil : "BMW hat keine neueren Fahrzeugdaten geliefert. Der Datenstand bleibt unverändert."
             persistSnapshotAndLists()
-            logRuntime("Aktualisierung", "Erfolgreich: \(telematics.count) Werte, Fahrzeugzeit \(builtSnapshot.lastVehicleTimestamp?.description ?? "fehlt"), km \(builtSnapshot.odometerKm.map { String($0) } ?? "fehlt"), Fahrten \(trips.count)")
+            logRuntime("Aktualisierung", "HTTP-Antwort: \(telematics.count) Felder, \(telematics.values.filter { $0.cleanString != nil }.count) mit Wert; neue Fahrzeugdaten=\(hasNew); neuester Feldzeitstempel \(builtSnapshot.lastVehicleTimestamp?.description ?? "fehlt"), km \(builtSnapshot.odometerKm.map { String($0) } ?? "fehlt"), Fahrten \(trips.count)")
 
             // Historie höchstens alle zwei Stunden, nach Ladeende frühestens nach 30 Min.
             let lastHistory = UserDefaults.standard.object(forKey: "i3cockpit.historyRefresh.\(vin)") as? Date ?? .distantPast
             let chargingEnded = previousRealSnapshot?.chargingState == .charging && builtSnapshot.chargingState != .charging
-            if forceMetadataReload || (VehicleRefreshPolicy.allowsAutomatic(at: Date()) && remainingDailyQuota > 6 &&
+            if forceMetadataReload || (automatic && VehicleRefreshPolicy.allowsAutomatic(at: Date()) && remainingDailyQuota > 6 &&
                 ((chargingEnded && Date().timeIntervalSince(lastHistory) >= 1800) || Date().timeIntervalSince(lastHistory) >= 2 * 3600)) {
                 await loadChargingHistory()
             }
@@ -727,16 +763,8 @@ final class VehicleStore: ObservableObject {
         tyreOK: Bool
     ) -> VehicleSnapshot {
         // SoC: Beim BMW i3 aus den 3 möglichen Feldern immer den aktuellsten gültigen Wert wählen!
-        let socCandidates = [
-            telematics["vehicle.powertrain.electric.battery.stateOfCharge.displayed"],
-            telematics["vehicle.drivetrain.batteryManagement.header"],
-            telematics["vehicle.drivetrain.electricEngine.charging.level"]
-        ].compactMap { entry -> (Double, Date)? in
-            guard let val = entry?.doubleValue else { return nil }
-            return (val, entry?.parsedDate ?? Date.distantPast)
-        }.sorted(by: { $0.1 > $1.1 })
-
-        let soc = socCandidates.first?.0 ?? snapshot?.socPercent ?? 0.0
+        let previousSoC = snapshot.flatMap { !$0.isDemoData && $0.vin == vin ? $0.resolvedSoCReading : nil }
+        let soc = SoCResolver.resolve(telematics, previous: previousSoC)?.percent ?? 0
         let targetSoc = telematics["vehicle.powertrain.electric.battery.stateOfCharge.target"]?.doubleValue
         let kombiRange = telematics["vehicle.drivetrain.electricEngine.kombiRemainingElectricRange"]?.doubleValue
         let odometer = telematics["vehicle.vehicle.travelledDistance"]?.doubleValue

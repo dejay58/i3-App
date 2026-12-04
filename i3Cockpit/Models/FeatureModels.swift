@@ -152,3 +152,58 @@ enum LowVoltageRefreshPolicy {
         return !VehicleRefreshPolicy.viennaCalendar.isDate(lastAttempt, inSameDayAs: now)
     }
 }
+
+struct SoCReading: Codable, Equatable {
+    let percent: Double
+    let timestamp: Date?
+    let source: String
+}
+
+enum SoCResolver {
+    // These are the three SoC descriptors in BMW's catalogue. Never use the
+    // end-of-trip SoC or target SoC to pretend to have a current measurement.
+    static let sources = [
+        "vehicle.powertrain.electric.battery.stateOfCharge.displayed",
+        "vehicle.drivetrain.batteryManagement.header",
+        "vehicle.drivetrain.electricEngine.charging.level"
+    ]
+    static func resolve(_ values: [String: TelematicDataEntryDto], previous: SoCReading? = nil) -> SoCReading? {
+        let candidates = sources.compactMap { key -> SoCReading? in
+            guard let value = values[key]?.doubleValue, value.isFinite, (0...100).contains(value) else { return nil }
+            return SoCReading(percent: value, timestamp: values[key]?.parsedDate, source: key)
+        }
+        let latest = candidates.sorted {
+            let lhs = $0.timestamp ?? .distantPast, rhs = $1.timestamp ?? .distantPast
+            if lhs != rhs { return lhs > rhs }
+            return (sources.firstIndex(of: $0.source) ?? 99) < (sources.firstIndex(of: $1.source) ?? 99)
+        }.first
+        guard let latest else { return previous }
+        if let previous, let time = previous.timestamp, (latest.timestamp ?? .distantPast) < time { return previous }
+        return latest
+    }
+}
+
+enum TelematicsFreshness {
+    static func hasNewData(_ incoming: [String: TelematicDataEntryDto], previous: [RawDescriptorItem]) -> Bool {
+        let old = Dictionary(previous.map { ($0.key, $0) }, uniquingKeysWith: { _, new in new })
+        return incoming.contains { key, entry in
+            guard let value = entry.cleanString else { return false }
+            guard let prior = old[key] else { return true }
+            if let oldTime = prior.timestamp, (entry.parsedDate ?? .distantPast) < oldTime { return false }
+            return value != prior.value || (entry.parsedDate ?? .distantPast) > (prior.timestamp ?? .distantPast)
+        }
+    }
+    static func merging(_ incoming: [String: TelematicDataEntryDto], previous: [RawDescriptorItem]) -> [String: TelematicDataEntryDto] {
+        var result = incoming
+        for old in previous {
+            let current = incoming[old.key]
+            let missing = current?.cleanString == nil
+            let older = old.timestamp != nil && (current?.parsedDate ?? .distantPast) < old.timestamp!
+            if missing || older {
+                result[old.key] = TelematicDataEntryDto(value: FlexibleString(old.value), unit: old.unit,
+                    timestamp: old.timestamp.map { ISO8601DateParser.formatPreciseUTC($0) })
+            }
+        }
+        return result
+    }
+}

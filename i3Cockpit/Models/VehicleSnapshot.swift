@@ -86,6 +86,18 @@ struct VehicleSnapshot: Codable, Equatable {
     var fetchedAt: Date
     var rawDescriptors: [RawDescriptorItem]
 
+    var socReading: SoCReading? = nil
+    var lastResponseHadNewData: Bool? = nil
+
+    var resolvedSoCReading: SoCReading? {
+        if let socReading { return socReading }
+        let values = Dictionary(rawDescriptors.map { item in
+            (item.key, TelematicDataEntryDto(value: FlexibleString(item.value), unit: item.unit,
+                timestamp: item.timestamp.map { ISO8601DateParser.formatPreciseUTC($0) }))
+        }, uniquingKeysWith: { _, new in new })
+        return SoCResolver.resolve(values)
+    }
+
     func estimatedRealRangeKm(using settings: UserSettings) -> Int {
         let usableKWhRemaining = settings.effectiveNetCapacityKWh * (max(0.0, min(100.0, socPercent)) / 100.0)
         let consumption = max(8.0, settings.effectiveConsumptionKWhPer100Km)

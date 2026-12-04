@@ -132,4 +132,40 @@ for design in AppDesign.allCases {
     expect(restored == design, "Design selection roundtrip: " + design.rawValue)
 }
 expect(AppDesign(rawValue: "classic") == .classic && AppDesign(rawValue: "paper") == .paper && AppDesign(rawValue: "instrument") == .instrument, "Existing design settings preserved")
+// Regression: exact non-identifying SoC shape from the second runtime export.
+func socEntry(_ value: String?, _ time: String?) -> TelematicDataEntryDto {
+    TelematicDataEntryDto(value: value.map { FlexibleString($0) }, unit: "%", timestamp: time)
+}
+let oldSoCTime = "2026-12-04T06:43:04.000Z"
+let oldSoC = SoCReading(percent: 5, timestamp: instant("2026-12-04T06:43:04Z"), source: SoCResolver.sources[1])
+let receivedOldSoC: [String: TelematicDataEntryDto] = [
+    SoCResolver.sources[0]: socEntry(nil, nil),
+    SoCResolver.sources[1]: socEntry("5", oldSoCTime),
+    SoCResolver.sources[2]: socEntry(nil, nil)
+]
+expect(SoCResolver.resolve(receivedOldSoC) == oldSoC, "Real-log regression: only header returns old five percent")
+expect(SoCResolver.resolve([:]) == nil, "Empty SoC response never fabricates zero")
+expect(SoCResolver.resolve([:], previous: oldSoC) == oldSoC, "Empty response preserves timestamp and source")
+let newerSoCTime = "2026-12-04T07:17:48.000Z"
+expect(SoCResolver.resolve([SoCResolver.sources[0]: socEntry("42", newerSoCTime)], previous: oldSoC)?.percent == 42, "Fresh displayed SoC is selected")
+expect(SoCResolver.resolve([SoCResolver.sources[0]: socEntry("4", "2026-12-04T06:00:00Z")], previous: oldSoC) == oldSoC, "Older response cannot roll SoC backwards")
+expect(SoCResolver.resolve([SoCResolver.sources[0]: socEntry("42", nil)], previous: oldSoC) == oldSoC, "Undated SoC cannot replace dated reading")
+for invalid in ["NaN", "inf", "-1", "101", "UNKNOWN", "INVALID"] {
+    expect(SoCResolver.resolve([SoCResolver.sources[0]: socEntry(invalid, newerSoCTime)]) == nil, "Reject invalid SoC: " + invalid)
+}
+expect(SoCResolver.resolve([SoCResolver.sources[0]: socEntry("0", newerSoCTime)])?.percent == 0, "Explicit measured zero remains valid")
+expect(SoCResolver.resolve([SoCResolver.sources[0]: socEntry("100", newerSoCTime)])?.percent == 100, "Explicit measured hundred remains valid")
+let equalTimeSources = [SoCResolver.sources[0]: socEntry("42", newerSoCTime), SoCResolver.sources[1]: socEntry("41", newerSoCTime)]
+expect(SoCResolver.resolve(equalTimeSources)?.source == SoCResolver.sources[0], "Equal timestamps prefer displayed SoC")
+expect(SoCResolver.resolve(["vehicle.trip.segment.end.drivetrain.batteryManagement.hvSoc": socEntry("80", newerSoCTime)]) == nil, "End-of-trip SoC not misrepresented as current")
+let previousRaw = [RawDescriptorItem(key: SoCResolver.sources[1], value: "5", unit: "%", timestamp: oldSoC.timestamp)]
+expect(!TelematicsFreshness.hasNewData(receivedOldSoC, previous: previousRaw), "Real-log regression: repeated old response is not new data")
+expect(TelematicsFreshness.hasNewData([SoCResolver.sources[1]: socEntry("5", newerSoCTime)], previous: previousRaw), "New measurement timestamp counts even with same percentage")
+expect(!TelematicsFreshness.hasNewData([SoCResolver.sources[1]: socEntry("2", "2026-12-04T06:00:00Z")], previous: previousRaw), "Older changed values do not count as new")
+let mergedMissing = TelematicsFreshness.merging([SoCResolver.sources[1]: socEntry(nil, nil)], previous: previousRaw)
+expect(mergedMissing[SoCResolver.sources[1]]?.doubleValue == 5 && mergedMissing[SoCResolver.sources[1]]?.parsedDate == oldSoC.timestamp, "Missing values retain original age, not current time")
+let mergedOld = TelematicsFreshness.merging([SoCResolver.sources[1]: socEntry("2", "2026-12-04T06:00:00Z")], previous: previousRaw)
+expect(mergedOld[SoCResolver.sources[1]]?.doubleValue == 5, "Older field cannot overwrite newer stored field")
+let legacyVehicle = try decoder.decode(VehicleSnapshot.self, from: JSONSerialization.data(withJSONObject: legacySnapshot))
+expect(legacyVehicle.socReading == nil && legacyVehicle.lastResponseHadNewData == nil, "Snapshot migration without new freshness fields")
 print("ALL MODEL CHECKS PASSED")

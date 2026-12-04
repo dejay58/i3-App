@@ -15,6 +15,7 @@ struct StructuralCockpitView: View {
                     notices
                     quota
                     if let snapshot = store.snapshot {
+                        SoCFreshnessView(snapshot: snapshot)
                         switch store.design {
                         case .vehicle: orbit(snapshot)
                         case .gauges: instruments(snapshot)

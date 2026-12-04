@@ -300,6 +300,10 @@ struct SetupAndSettingsView: View {
                     .foregroundStyle(store.remainingDailyQuota < 10 ? .orange : .secondary)
             }
 
+            Text("Der normale manuelle Cockpit-Abruf lädt nur Fahrzeugwerte, ohne fällige 12-V-, Historien- oder Bildabfragen anzuhängen. Ersteinrichtung und Fehlerbehebung können mehrere API-Anfragen benötigen. 12 V hier separat, Ladehistorie im Bereich Laden.")
+                .font(.caption).foregroundStyle(.secondary)
+            if let summary = store.lastRefreshSummary { Text(summary).font(.caption) }
+
             if let cid = store.cachedContainerId {
                 HStack {
                     Text("CarData Container-ID")

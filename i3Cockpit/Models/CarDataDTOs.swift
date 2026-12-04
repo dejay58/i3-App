@@ -341,6 +341,10 @@ enum ISO8601DateParser {
         return standardFormatter.date(from: raw)
     }
 
+    static func formatPreciseUTC(_ date: Date) -> String {
+        fractionalFormatter.string(from: date)
+    }
+
     static func formatUTC(_ date: Date) -> String {
         return standardFormatter.string(from: date)
     }

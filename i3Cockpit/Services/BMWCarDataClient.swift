@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 
 enum BMWAPIError: LocalizedError {
+    case noUsableVehicleData
     case invalidURL
     case quotaExceeded
     case unauthorized(String)
@@ -12,6 +13,8 @@ enum BMWAPIError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .noUsableVehicleData:
+            return "BMW hat keine verwertbaren Fahrzeugdaten geliefert. Der bisherige Datenstand bleibt erhalten."
         case .invalidURL:
             return "Ungültige BMW API-Adresse."
         case .quotaExceeded:
@@ -400,7 +403,9 @@ final class BMWCarDataClient {
             throw BMWAPIError.invalidURL
         }
 
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
+        request.setValue("no-cache, no-store, max-age=0", forHTTPHeaderField: "Cache-Control")
+        request.setValue("no-cache", forHTTPHeaderField: "Pragma")
         request.httpMethod = "GET"
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("v1", forHTTPHeaderField: "x-version")
@@ -411,6 +416,12 @@ final class BMWCarDataClient {
         await onQuotaCall()
         let (data, response) = try await urlSession.data(for: request)
         onRuntimeEvent?("\(request.httpMethod ?? "GET") \(request.url?.lastPathComponent ?? "API") HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0), \(data.count) Bytes")
+        if let http = response as? HTTPURLResponse {
+            let date = String((http.value(forHTTPHeaderField: "Date") ?? "fehlt").prefix(80))
+            let age = String((http.value(forHTTPHeaderField: "Age") ?? "fehlt").prefix(20))
+            let cache = String((http.value(forHTTPHeaderField: "Cache-Control") ?? "fehlt").prefix(100))
+            onRuntimeEvent?("HTTP-Metadaten \(url.lastPathComponent): Date=\(date), Age=\(age), Cache-Control=\(cache); lokaler/Remote-Cache umgangen angefordert")
+        }
         try validateAPIResponse(data: data, response: response)
         if let object = try? JSONSerialization.jsonObject(with: data),
            let pretty = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
