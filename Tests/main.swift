@@ -247,4 +247,27 @@ var impossible = ChargingPowerEstimatorState()
 impossible.advance(chargeSample(0, 0), now: chargeStart)
 impossible.advance(chargeSample(100, 5), now: chargeStart.addingTimeInterval(300))
 expect(impossible.estimate == nil, "Impossible i3 power jump rejected")
+let tileNow = chargeStart.addingTimeInterval(1800)
+let tileReading = ChargingPowerReading(kilowatts: 7.2, timestamp: tileNow)
+let tileEstimate = beforeRepeat.estimate!
+expect(ChargingPowerPresentation.resolve(isCharging: false, measured: tileReading, estimate: tileEstimate, now: tileNow) == nil, "Hide power tile when not charging even with stored values")
+expect(ChargingPowerPresentation.resolve(isCharging: true, measured: nil, estimate: nil, now: tileNow) == nil, "Hide power tile when charging but no value exists")
+expect(ChargingPowerPresentation.resolve(isCharging: true, measured: tileReading, estimate: nil, now: tileNow) == .measured(tileReading), "Show power tile for charging BMW measurement")
+expect(ChargingPowerPresentation.resolve(isCharging: true, measured: nil, estimate: tileEstimate, now: tileNow) == .estimated(tileEstimate), "Show power tile for charging valid calculation")
+expect(ChargingPowerPresentation.resolve(isCharging: true, measured: tileReading, estimate: tileEstimate, now: tileNow) == .measured(tileReading), "Prefer equally recent measured power over calculation")
+expect(ChargingPowerPresentation.resolve(isCharging: true, measured: nil, estimate: tileEstimate, now: tileNow.addingTimeInterval(5401)) == nil, "Expired estimate hides power tile")
+expect(ChargingPowerPresentation.resolve(isCharging: true, measured: ChargingPowerReading(kilowatts: .nan, timestamp: tileNow), estimate: nil, now: tileNow) == nil, "Invalid measurement cannot show a tile")
+var noPowerSnapshot = DemoDataFactory.makeSnapshot(settings: settings)
+noPowerSnapshot.isDemoData = false
+noPowerSnapshot.chargingState = .charging
+noPowerSnapshot.rawDescriptors = []
+noPowerSnapshot.estimatedChargingPower = nil
+expect(noPowerSnapshot.chargingPowerPresentation(at: tileNow) == nil, "Snapshot hides charging tile without descriptors or estimate")
+noPowerSnapshot.estimatedChargingPower = tileEstimate
+expect(noPowerSnapshot.chargingPowerPresentation(at: tileNow) == .estimated(tileEstimate), "Snapshot presents stored valid estimate while charging")
+noPowerSnapshot.chargingState = .unknown
+expect(noPowerSnapshot.chargingPowerPresentation(at: tileNow) == nil, "Unknown charging state hides power tile")
+noPowerSnapshot.chargingState = .charging
+noPowerSnapshot.socReading = SoCReading(percent: 65, timestamp: tileNow, source: "vehicle.drivetrain.electricEngine.charging.level")
+expect(noPowerSnapshot.chargingPowerSample(capacityKWh: 37.9) == nil, "Charging forecast is never a measured SoC sample for power estimation")
 print("ALL MODEL CHECKS PASSED")

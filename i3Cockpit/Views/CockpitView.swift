@@ -24,7 +24,9 @@ struct CockpitView: View {
                     if let snap = store.snapshot {
                         vehicleHeaderCard(snap)
                         SoCFreshnessView(snapshot: snap)
-                        ChargingPowerCard(snapshot: snap)
+                        if snap.chargingPowerPresentation(at: Date()) != nil {
+                            ChargingPowerCard(snapshot: snap)
+                        }
                         if store.design == .classic { socAndRangeHeroCard(snap) }
                         else { alternativeHero(snap) }
                         statusGrid(snap)

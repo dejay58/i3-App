@@ -281,3 +281,24 @@ struct ChargingPowerEstimatorState: Codable, Equatable {
         anchor = sample
     }
 }
+
+// Shared by every layout: no tile unless charging and there is a usable value.
+enum ChargingPowerPresentation: Equatable {
+    case measured(ChargingPowerReading)
+    case estimated(EstimatedChargingPower)
+
+    static func resolve(isCharging: Bool, measured: ChargingPowerReading?, estimate: EstimatedChargingPower?, now: Date) -> Self? {
+        guard isCharging else { return nil }
+        let usableEstimate = estimate.flatMap { value -> EstimatedChargingPower? in
+            guard value.kilowatts.isFinite, value.kilowatts > 0, value.kilowatts <= 70,
+                  value.to > value.from, value.to <= now.addingTimeInterval(60),
+                  now.timeIntervalSince(value.to) <= 90 * 60 else { return nil }
+            return value
+        }
+        if let estimate = usableEstimate, measured?.timestamp == nil || measured!.timestamp! < estimate.to {
+            return .estimated(estimate)
+        }
+        if let measured, measured.kilowatts.isFinite, (0...100).contains(measured.kilowatts) { return .measured(measured) }
+        return usableEstimate.map { .estimated($0) }
+    }
+}

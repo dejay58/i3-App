@@ -90,11 +90,17 @@ struct VehicleSnapshot: Codable, Equatable {
     var powerReceivedInLastResponse: Bool? = nil
 
     func chargingPowerSample(capacityKWh: Double) -> ChargingPowerSample? {
-        guard !isDemoData, chargingState == .charging, let soc = resolvedSoCReading, let time = soc.timestamp,
+        guard !isDemoData, chargingState == .charging, let soc = resolvedSoCReading,
+              soc.source != "vehicle.drivetrain.electricEngine.charging.level", let time = soc.timestamp,
               let statusTime = rawDescriptors.first(where: { $0.key == "vehicle.drivetrain.electricEngine.charging.status" })?.timestamp,
               abs(statusTime.timeIntervalSince(time)) <= 10 * 60 else { return nil }
         return ChargingPowerSample(percent: soc.percent, timestamp: time, capacityKWh: capacityKWh,
             source: soc.source, odometerKm: odometerKm)
+    }
+    func chargingPowerPresentation(at date: Date) -> ChargingPowerPresentation? {
+        ChargingPowerPresentation.resolve(isCharging: chargingState == .charging,
+            measured: powerReceivedInLastResponse == false ? nil : resolvedChargingPower,
+            estimate: estimatedChargingPower, now: date)
     }
     var resolvedChargingPower: ChargingPowerReading? {
         if isDemoData, chargingState == .charging, let chargingPowerKW {

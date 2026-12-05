@@ -508,7 +508,7 @@ final class VehicleStore: ObservableObject {
                 chargingSessions = []
             }
 
-            let estimatorKey = "i3cockpit.chargePowerEstimator.\(vin)"
+            let estimatorKey = "i3cockpit.chargePowerEstimator.v2.\(vin)"
             let estimatorData = UserDefaults.standard.data(forKey: estimatorKey)
             var estimator = estimatorData.flatMap { try? JSONDecoder().decode(ChargingPowerEstimatorState.self, from: $0) }
                 ?? ChargingPowerEstimatorState()
