@@ -14,7 +14,7 @@ struct i3CockpitApp: App {
                 .task(id: scenePhase) {
                     guard scenePhase == .active else { return }
                     async let appearanceCheck: Void = store.checkAppearanceUpdate(onActivation: true)
-                    await store.refreshAutomaticallyIfDue(onActivation: true)
+                    await store.refreshOnActivation()
                     await appearanceCheck
                     while !Task.isCancelled {
                         await store.refreshAutomaticallyIfDue()

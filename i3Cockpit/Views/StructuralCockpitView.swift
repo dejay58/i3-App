@@ -41,7 +41,8 @@ struct StructuralCockpitView: View {
                     Button { Task { await store.refreshVehicleData() } } label: {
                         if store.isRefreshing { ProgressView() }
                         else { Image(systemName: "arrow.clockwise") }
-                    }.disabled(store.isRefreshing || store.isScanningDiagnostics || store.isLoadingVehicles || store.isLoadingChargingHistory)
+                    }.buttonStyle(.borderless).accessibilityIdentifier("refreshVehicleData")
+                        .disabled(store.isRefreshing || store.isScanningDiagnostics || store.isLoadingVehicles || store.isLoadingChargingHistory)
                         .accessibilityLabel("Fahrzeugdaten aktualisieren")
                 }
             }
@@ -66,6 +67,12 @@ struct StructuralCockpitView: View {
         }
     }
     @ViewBuilder private var notices: some View {
+        if store.unclassifiedTripsCount > 0 {
+            Button { selection = 2 } label: {
+                Label("\(store.unclassifiedTripsCount) Fahrt(en) noch zuordnen", systemImage: "car.badge.gearshape")
+                    .font(.caption).frame(maxWidth: .infinity, alignment: .leading).padding(10)
+            }.buttonStyle(.bordered).accessibilityIdentifier("openUnclassifiedTrips")
+        }
         if store.snapshot?.isDemoData == true {
             Label("Demo · keine Live-Fahrzeugdaten", systemImage: "sparkles").font(.caption).foregroundStyle(.orange)
         }

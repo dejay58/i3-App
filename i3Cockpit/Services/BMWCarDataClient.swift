@@ -6,6 +6,7 @@ enum BMWAPIError: LocalizedError {
     case invalidURL
     case quotaExceeded
     case unauthorized(String)
+    case oauthFailure(String)
     case invalidContainerKey(String)
     case serverError(Int, String)
     case noPrimaryVehicleFound
@@ -21,6 +22,8 @@ enum BMWAPIError: LocalizedError {
             return "BMW Tageslimit erreicht (max. 50 API-Abrufe pro 24h UTC). Ab 00:00 UTC steht das Kontingent wieder bereit."
         case .unauthorized(let msg):
             return "Anmeldung abgelehnt oder abgelaufen: \(msg)"
+        case .oauthFailure(let msg):
+            return "BMW-Anmeldung: \(msg)"
         case .invalidContainerKey(let msg):
             return "Ein Telematik-Datenpunkt wird von diesem Baujahr nicht unterstützt: \(msg)"
         case .serverError(let code, let msg):
@@ -184,7 +187,7 @@ final class BMWCarDataClient {
 
     func refreshSession(_ session: StoredAuthSession) async throws -> StoredAuthSession {
         guard !session.refreshToken.isEmpty else {
-            throw BMWAPIError.unauthorized("Kein Refresh-Token vorhanden. Bitte neu anmelden.")
+            throw BMWAPIError.oauthFailure("Kein Refresh-Token vorhanden. Bitte neu anmelden.")
         }
         guard let url = URL(string: "\(Self.authBaseURL)/gcdm/oauth/token") else {
             throw BMWAPIError.invalidURL
@@ -228,7 +231,7 @@ final class BMWCarDataClient {
         } else {
             let oauthErr = try? JSONDecoder().decode(OAuthErrorResponse.self, from: data)
             let msg = oauthErr?.errorDescription ?? oauthErr?.error ?? "Token-Erneuerung fehlgeschlagen (\(http.statusCode))"
-            throw BMWAPIError.unauthorized(msg)
+            throw BMWAPIError.oauthFailure("Token-Erneuerung fehlgeschlagen (HTTP \(http.statusCode), \(oauthErr?.error ?? "unbekannt")): \(msg)")
         }
     }
 

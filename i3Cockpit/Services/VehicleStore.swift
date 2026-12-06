@@ -57,6 +57,7 @@ final class VehicleStore: ObservableObject {
     @Published var isScanningDiagnostics = false
     @Published var diagnosticProgress: String?
     let client = BMWCarDataClient()
+    var activationRefreshTask: Task<Void, Never>?
     private var authPollingTask: Task<Void, Never>?
 
     private enum StorageKeys {
@@ -533,7 +534,7 @@ final class VehicleStore: ObservableObject {
             }
         } catch BMWAPIError.quotaExceeded where automatic {
             logRuntime("Automatik", "Weitere Abrufe wegen Zeitfenster oder Kontingentreserve gestoppt")
-        } catch BMWAPIError.unauthorized {
+        } catch BMWAPIError.unauthorized(let originalMessage) {
             if automatic && !VehicleRefreshPolicy.allowsAutomatic(at: Date()) { return }
             // Einmalig Token-Refresh erzwingen
             logRuntime("Fehler", "BMW-Abruf nicht autorisiert; Token-Erneuerung wird geprüft")
@@ -551,7 +552,7 @@ final class VehicleStore: ObservableObject {
                     logRuntime("Fehler", "Token-Erneuerung fehlgeschlagen")
                 }
             } else {
-                errorMessage = "BMW-Sitzung abgelaufen. Bitte im Tab „Setup“ einmal neu koppeln."
+                errorMessage = "BMW lehnt den Fahrzeugabruf ab: \(originalMessage). Bitte BMW-Verbindung unter Setup prüfen."
             }
         } catch {
             errorMessage = error.localizedDescription

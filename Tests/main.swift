@@ -47,7 +47,7 @@ let now = ISO8601DateFormatter().date(from: "2026-12-02T11:00:00Z")!
 expect(VehicleRefreshPolicy.isDue(lastAttempt: nil, lastSuccess: nil, now: now, remainingQuota: 40, onActivation: false), "Initial automatic fetch")
 expect(!VehicleRefreshPolicy.isDue(lastAttempt: now, lastSuccess: nil, now: now, remainingQuota: 40, onActivation: false), "No foreground request storm")
 expect(!VehicleRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-301), lastSuccess: now.addingTimeInterval(-301), now: now, remainingQuota: 40, onActivation: false), "No automatic refresh after only five minutes")
-expect(!VehicleRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-61), lastSuccess: now.addingTimeInterval(-61), now: now, remainingQuota: 40, onActivation: true), "Reopening does not bypass thirty-minute interval")
+expect(VehicleRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-61), lastSuccess: now.addingTimeInterval(-61), now: now, remainingQuota: 40, onActivation: true), "Reopening refreshes after sixty seconds instead of waiting thirty minutes")
 expect(!VehicleRefreshPolicy.isDue(lastAttempt: nil, lastSuccess: nil, now: now, remainingQuota: 3, onActivation: true), "Reserve protects daily quota")
 expect(AppRuntimeLog.redact("Bearer abc123").contains("[redacted]"), "Log redacts bearer credentials")
 
@@ -270,4 +270,8 @@ expect(noPowerSnapshot.chargingPowerPresentation(at: tileNow) == nil, "Unknown c
 noPowerSnapshot.chargingState = .charging
 noPowerSnapshot.socReading = SoCReading(percent: 65, timestamp: tileNow, source: "vehicle.drivetrain.electricEngine.charging.level")
 expect(noPowerSnapshot.chargingPowerSample(capacityKWh: 37.9) == nil, "Charging forecast is never a measured SoC sample for power estimation")
+expect(!VehicleRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-59), lastSuccess: now.addingTimeInterval(-59), now: now, remainingQuota: 40, onActivation: true), "Rapid app switching cannot create request storm")
+expect(VehicleRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-301), lastSuccess: now.addingTimeInterval(-3600), now: now, remainingQuota: 40, onActivation: false), "Failed request retries after five minutes rather than thirty")
+expect(!VehicleRefreshPolicy.isDue(lastAttempt: now.addingTimeInterval(-299), lastSuccess: now.addingTimeInterval(-3600), now: now, remainingQuota: 40, onActivation: false), "Failed request retry remains throttled")
+expect(!VehicleRefreshPolicy.isDue(lastAttempt: nil, lastSuccess: nil, now: instant("2026-12-02T22:00:00Z"), remainingQuota: 40, onActivation: true), "Activation still respects approved daytime window")
 print("ALL MODEL CHECKS PASSED")

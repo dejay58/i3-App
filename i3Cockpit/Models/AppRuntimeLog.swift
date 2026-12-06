@@ -41,7 +41,11 @@ enum VehicleRefreshPolicy {
     static func isDue(lastAttempt: Date?, lastSuccess: Date?, now: Date, remainingQuota: Int, onActivation: Bool) -> Bool {
         guard remainingQuota > 5, allowsAutomatic(at: now) else { return false }
         let last = max(lastAttempt ?? .distantPast, lastSuccess ?? .distantPast)
-        return now.timeIntervalSince(last) >= interval(remainingQuota: remainingQuota)
+        // Foreground activation must not inherit the timer's thirty-minute lockout.
+        // A failed/cancelled request also must not block automatic retries for half an hour.
+        let failedSinceSuccess = (lastAttempt ?? .distantPast).timeIntervalSince(lastSuccess ?? .distantPast) > 1
+        let wait: TimeInterval = onActivation ? 60 : (failedSinceSuccess ? 5 * 60 : interval(remainingQuota: remainingQuota))
+        return now.timeIntervalSince(last) >= wait
     }
 }
 

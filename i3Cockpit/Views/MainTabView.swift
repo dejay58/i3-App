@@ -12,15 +12,6 @@ struct MainTabView: View {
                 StructuralAppShell(selection: $selectedTab)
             } else { legacyTabs }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if store.unclassifiedTripsCount > 0 && selectedTab != 2 {
-                Button { selectedTab = 2 } label: {
-                    Label("\(store.unclassifiedTripsCount) Fahrt(en) noch zuordnen", systemImage: "car.badge.gearshape")
-                        .font(.caption.weight(.semibold)).frame(maxWidth: .infinity).padding(8)
-                        .background(Color.orange.opacity(0.15))
-                }
-            }
-        }
         .onChange(of: store.notificationTripTarget) { _, target in
             if target != nil { selectedTab = 2 }
             else { store.showNextCostPrompt() }

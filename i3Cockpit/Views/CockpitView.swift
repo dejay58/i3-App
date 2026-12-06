@@ -12,6 +12,12 @@ struct CockpitView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    if store.unclassifiedTripsCount > 0 {
+                        NavigationLink { TripLogView() } label: {
+                            Label("\(store.unclassifiedTripsCount) Fahrt(en) noch zuordnen", systemImage: "car.badge.gearshape")
+                                .font(.caption).frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                        }.buttonStyle(.bordered)
+                    }
                     if let banner = store.statusBannerMessage {
                         infoBanner(text: banner, isDemo: store.snapshot?.isDemoData == true)
                     }

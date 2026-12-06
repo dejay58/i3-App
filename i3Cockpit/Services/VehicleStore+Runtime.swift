@@ -7,11 +7,30 @@ extension VehicleStore {
         AppRuntimeLog.save(runtimeEvents)
     }
 
+    // Owned task: changing scene phase must not cancel an in-flight token refresh.
+    // Duplicate activations share the same operation.
+    func refreshOnActivation() async {
+        if let current = activationRefreshTask { await current.value; return }
+        let task = Task<Void, Never> { @MainActor [weak self] in
+            guard let self else { return }
+            await self.refreshAutomaticallyIfDue(onActivation: true)
+        }
+        activationRefreshTask = task
+        await task.value
+        activationRefreshTask = nil
+    }
+
     func refreshAutomaticallyIfDue(onActivation: Bool = false) async {
         guard isConnectedToBMW, !isRefreshing, !isLoadingVehicles,
-              !isLoadingChargingHistory, !isScanningDiagnostics else { return }
+              !isLoadingChargingHistory, !isScanningDiagnostics else {
+            if onActivation { logRuntime("Automatik", "Aktivierung übersprungen: keine BMW-Sitzung oder anderer Abruf läuft") }
+            return
+        }
         guard VehicleRefreshPolicy.isDue(lastAttempt: lastRefreshAttempt, lastSuccess: snapshot?.isDemoData == true ? nil : snapshot?.fetchedAt,
-                now: Date(), remainingQuota: remainingDailyQuota, onActivation: onActivation) else { return }
+                now: Date(), remainingQuota: remainingDailyQuota, onActivation: onActivation) else {
+            if onActivation { logRuntime("Automatik", "Aktivierung ohne Abruf: Zeitfenster 08–20, Kontingentreserve oder 60-Sekunden-Schutz") }
+            return
+        }
         logRuntime("Automatik", onActivation ? "Aktivierung: Aktualisierung fällig" : "Vordergrund-Timer: Aktualisierung fällig")
         await refreshVehicleData(automatic: true)
     }
