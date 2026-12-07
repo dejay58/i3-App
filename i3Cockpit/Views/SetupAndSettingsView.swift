@@ -38,6 +38,7 @@ struct SetupAndSettingsView: View {
                     Text("Manuell auch außerhalb des Zeitfensters und mehrfach täglich. Meist 1 API-Abruf; beim erstmaligen Anlegen des Zusatzcontainers 2. Das BMW-Tageskontingent gilt weiterhin.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                DiagnosticSettingsSection()
                 diagnosticsSection
             }
             .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Setup & Einstellungen")

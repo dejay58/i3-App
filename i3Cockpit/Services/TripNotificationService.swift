@@ -82,10 +82,17 @@ final class TripNotificationService: NSObject, UNUserNotificationCenterDelegate 
         }
     }
 
-    func scheduleRefresh() {
+    @discardableResult
+    func scheduleRefresh() -> String {
         let request = BGAppRefreshTaskRequest(identifier: Self.refreshIdentifier)
         request.earliestBeginDate = VehicleRefreshPolicy.nextBackgroundDate(after: Date())
-        try? BGTaskScheduler.shared.submit(request)
+        do {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshIdentifier)
+            try BGTaskScheduler.shared.submit(request)
+            return "Hintergrundabruf beim System angemeldet"
+        } catch {
+            return "Hintergrundplanung fehlgeschlagen: iOS hat die Anmeldung abgelehnt"
+        }
     }
 }
 

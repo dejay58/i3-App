@@ -1,5 +1,5 @@
 name: Upload to TestFlight
-run-name: TestFlight ${{ inputs.marketing_version || '1.3.6' }} · ${{ inputs.runner || 'xcode-27' }} · ${{ github.event_name }}
+run-name: TestFlight ${{ inputs.marketing_version || '1.3.7' }} · ${{ inputs.runner || 'xcode-27' }} · ${{ github.event_name }}
 
 on:
   schedule:
@@ -10,7 +10,7 @@ on:
       marketing_version:
         description: "App-Version (z. B. 1.0.0)"
         required: false
-        default: "1.3.6"
+        default: "1.3.7"
       runner:
         description: "Runner-Pool"
         required: true
@@ -107,6 +107,7 @@ jobs:
             i3Cockpit/Models/VehicleSnapshot.swift \
             i3Cockpit/Models/TripGrouping.swift \
             i3Cockpit/Models/AppRuntimeLog.swift \
+            i3Cockpit/Models/DiagnosticPacket.swift \
             i3Cockpit/Models/LocationMemory.swift \
             i3Cockpit/Models/TripNotificationTarget.swift \
             i3Cockpit/Models/FeatureModels.swift \
@@ -160,10 +161,15 @@ jobs:
 
       - name: XcodeGen-Projekt für Automatic Cloud Signing konfigurieren
         env:
+          DIAGNOSTIC_UPLOAD_KEY: ${{ secrets.DIAGNOSTIC_UPLOAD_KEY }}
           SECRET_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           SECRET_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
-          MARKETING_VER: ${{ inputs.marketing_version || '1.3.6' }}
+          MARKETING_VER: ${{ inputs.marketing_version || '1.3.7' }}
         run: |
+          if [ -z "$DIAGNOSTIC_UPLOAD_KEY" ]; then
+            echo "::error::DIAGNOSTIC_UPLOAD_KEY fehlt; Diagnoseversand darf nicht als aktiv ausgeliefert werden."
+            exit 1
+          fi
           APPLE_TEAM_ID="${SECRET_TEAM_ID:-H4JX7W5JSY}"
           APP_BUNDLE_ID="${SECRET_BUNDLE_ID:-at.dejay58.i3cockpit}"
           BUILD_NUM="$(date -u +%Y%m%d%H%M).${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
@@ -196,6 +202,7 @@ jobs:
                     - Info.plist
               settings:
                 base:
+                  DIAGNOSTIC_UPLOAD_KEY: "${DIAGNOSTIC_UPLOAD_KEY}"
                   PRODUCT_BUNDLE_IDENTIFIER: "${APP_BUNDLE_ID}"
                   DEVELOPMENT_TEAM: "${APPLE_TEAM_ID}"
                   CODE_SIGN_STYLE: Automatic
