@@ -38,6 +38,12 @@ enum VehicleRefreshPolicy {
         return viennaCalendar.nextDate(after: earliest, matching: DateComponents(hour: 8, minute: 0), matchingPolicy: .nextTime) ?? earliest
     }
     static func interval(remainingQuota: Int) -> TimeInterval { 30 * 60 }
+    static func activationIsDue(isStartup: Bool, lastAttempt: Date?, lastSuccess: Date?, now: Date, remainingQuota: Int) -> Bool {
+        guard remainingQuota > 5 else { return false }
+        if isStartup { return true }
+        let last = max(lastAttempt ?? .distantPast, lastSuccess ?? .distantPast)
+        return now.timeIntervalSince(last) >= 60
+    }
     static func isDue(lastAttempt: Date?, lastSuccess: Date?, now: Date, remainingQuota: Int, onActivation: Bool) -> Bool {
         guard remainingQuota > 5, allowsAutomatic(at: now) else { return false }
         let last = max(lastAttempt ?? .distantPast, lastSuccess ?? .distantPast)

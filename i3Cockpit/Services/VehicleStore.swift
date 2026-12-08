@@ -58,6 +58,7 @@ final class VehicleStore: ObservableObject {
     @Published var diagnosticProgress: String?
     let client = BMWCarDataClient()
     var activationRefreshTask: Task<Void, Never>?
+    var hasRequestedStartupRefresh = false
     private var authPollingTask: Task<Void, Never>?
 
     private enum StorageKeys {

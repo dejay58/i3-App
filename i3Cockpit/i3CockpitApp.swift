@@ -27,7 +27,10 @@ struct i3CockpitApp: App {
                         catch { break }
                     }
                 }
-                .onChange(of: scenePhase) { _, newPhase in
+                .onChange(of: scenePhase, initial: true) { _, newPhase in
+                    if newPhase == .active {
+                        Task { await store.refreshOnActivation() }
+                    }
                     if newPhase == .background {
                         store.logRuntime("App", "Hintergrund betreten")
                         Task { await store.sendDiagnosticsNow() }

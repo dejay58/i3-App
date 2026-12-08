@@ -294,4 +294,10 @@ expect(DiagnosticUploadPolicy.mayAttempt(enabled: true, inFlight: false, lastAtt
 let privacySnapshot = DiagnosticSnapshot(snapshot: DemoDataFactory.makeSnapshot(settings: settings), trips: [p1], lastAttempt: now)
 let privacySnapshotText = String(data: try encoder.encode(privacySnapshot), encoding: .utf8)!
 expect(!privacySnapshotText.contains("vin") && !privacySnapshotText.contains("odometer") && !privacySnapshotText.contains("latitude") && !privacySnapshotText.contains("customName"), "Automatic snapshot excludes vehicle identity routes and trip names")
+let nightStart = instant("2026-12-02T23:00:00Z")
+expect(VehicleRefreshPolicy.activationIsDue(isStartup: true, lastAttempt: nightStart, lastSuccess: nightStart, now: nightStart, remainingQuota: 40), "Cold start fetches even at night and with a recent saved timestamp")
+expect(VehicleRefreshPolicy.activationIsDue(isStartup: false, lastAttempt: nightStart.addingTimeInterval(-61), lastSuccess: nightStart.addingTimeInterval(-61), now: nightStart, remainingQuota: 40), "Foreground activation can fetch outside timer window")
+expect(!VehicleRefreshPolicy.activationIsDue(isStartup: false, lastAttempt: nightStart.addingTimeInterval(-59), lastSuccess: nightStart.addingTimeInterval(-59), now: nightStart, remainingQuota: 40), "Foreground activation still debounces quick switching")
+expect(!VehicleRefreshPolicy.activationIsDue(isStartup: true, lastAttempt: nil, lastSuccess: nil, now: nightStart, remainingQuota: 5), "Cold start respects quota reserve")
+expect(!VehicleRefreshPolicy.isDue(lastAttempt: nil, lastSuccess: nil, now: nightStart, remainingQuota: 40, onActivation: false), "Background timer remains prohibited at night")
 print("ALL MODEL CHECKS PASSED")

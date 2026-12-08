@@ -36,9 +36,38 @@ extension VehicleStore {
     // Duplicate activations share the same operation.
     func refreshOnActivation() async {
         if let current = activationRefreshTask { await current.value; return }
+        let startup = !hasRequestedStartupRefresh
         let task = Task<Void, Never> { @MainActor [weak self] in
             guard let self else { return }
-            await self.refreshAutomaticallyIfDue(onActivation: true)
+            // Do not silently lose the activation when another operation is finishing.
+            while self.isRefreshing || self.isLoadingVehicles || self.isLoadingChargingHistory || self.isScanningDiagnostics {
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+                guard UIApplication.shared.applicationState == .active else { return }
+            }
+            guard self.isConnectedToBMW else {
+                self.statusBannerMessage = "Startabruf nicht möglich: Bitte BMW unter Setup verbinden."
+                self.logRuntime("Automatik", "Aktivierung übersprungen: keine BMW-Sitzung")
+                return
+            }
+            guard VehicleRefreshPolicy.activationIsDue(isStartup: startup, lastAttempt: self.lastRefreshAttempt,
+                lastSuccess: self.snapshot?.isDemoData == true ? nil : self.snapshot?.fetchedAt,
+                now: Date(), remainingQuota: self.remainingDailyQuota) else {
+                self.statusBannerMessage = self.remainingDailyQuota <= 5
+                    ? "Startabruf übersprungen: 5 BMW-Abrufe bleiben für manuelles Aktualisieren reserviert."
+                    : "Gerade erst abgerufen – Vordergrundabruf innerhalb von 60 Sekunden übersprungen."
+                self.logRuntime("Automatik", "Aktivierung übersprungen: Kontingentreserve oder Doppelabrufschutz")
+                return
+            }
+            self.hasRequestedStartupRefresh = true
+            self.statusBannerMessage = startup ? "App-Start: Fahrzeugdaten werden abgerufen …" : "Vordergrund: Fahrzeugdaten werden abgerufen …"
+            self.logRuntime("Automatik", startup ? "App-Start: Abruf gestartet, unabhängig vom Timer-Zeitfenster" : "Vordergrund: Abruf gestartet, unabhängig vom Timer-Zeitfenster")
+            // User-triggered activation follows the lean manual path: no optional background extras.
+            await self.refreshVehicleData()
+            if let error = self.errorMessage {
+                self.statusBannerMessage = "Start-/Vordergrundabruf fehlgeschlagen: " + error
+            } else {
+                self.statusBannerMessage = "Start-/Vordergrundabruf: " + (self.lastRefreshSummary ?? "beendet; BMW-Datenzeit beachten")
+            }
         }
         activationRefreshTask = task
         await task.value
