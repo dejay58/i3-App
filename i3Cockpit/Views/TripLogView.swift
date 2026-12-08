@@ -65,8 +65,6 @@ struct TripLogView: View {
                                 } label: {
                                     TripGroupRow(group: group)
                                 }
-                                TripNameEditorLink(group: group)
-                                TripPlacesMapLink(group: group)
                                 if !selecting {
                                     TripClassificationButtons(ids: Set(group.entries.map { $0.id }))
                                 }
@@ -145,30 +143,30 @@ struct TripLogArchive: Codable {
 }
 
 struct TripGroupRow: View {
-    @Environment(\.appTheme) private var theme
+    @EnvironmentObject private var store: VehicleStore
     let group: TripLogGroup
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(TripNaming.title(for: group)).font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(group.first.startTime.formatted(date: .abbreviated, time: .omitted))
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
-                Text(String(format: "%.1f km", group.distanceKm)).monospacedDigit()
+                Text(String(format: "%.1f km", group.distanceKm)).font(.headline).monospacedDigit()
             }
-            if TripNaming.customTitle(for: group) != nil {
-                Text(group.category.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            if let name = TripNaming.customTitle(for: group) { Text(name).font(.headline) }
+            Text(store.routeSummary(for: group)).font(.subheadline.weight(.semibold)).lineLimit(2)
+            HStack(spacing: 6) {
+                Text(group.first.startTime.formatted(date: .omitted, time: .shortened) + " – " + group.last.endTime.formatted(date: .omitted, time: .shortened))
+                if group.entries.count > 1 { Text("· \(group.entries.count) Abschnitte") }
+                Spacer(minLength: 0)
+            }.font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text(group.category.title).font(.caption.weight(.medium))
+                if group.entries.contains(where: { $0.boundsConfirmed != true }) {
+                    Text("· Angaben prüfen").font(.caption2).foregroundStyle(.orange)
+                }
             }
-            Text("\(group.first.startTime.formatted(date: .abbreviated, time: .shortened)) → \(group.last.endTime.formatted(date: .abbreviated, time: .shortened))")
-                .font(.caption)
-            Text(String(format: "%.1f → %.1f km", group.first.startOdometerKm, group.last.endOdometerKm))
-                .font(.caption.monospaced())
-            if group.entries.count > 1 {
-                Text("\(group.entries.count) Abschnitte · Originale erhalten")
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
-            if group.entries.contains(where: { $0.boundsConfirmed != true }) {
-                Text("BMW-Abrufintervall – Angaben prüfen").font(.caption2).foregroundStyle(.orange)
-            }
-        }.padding(.vertical, 5)
+        }.padding(.vertical, 6)
     }
 }
 
@@ -187,16 +185,30 @@ struct TripGroupDetailView: View {
                     TripClassificationButtons(ids: ids)
                 }
             }
-            Section("Einzelabschnitte bearbeiten") {
+            if !entries.isEmpty {
+                Section("Route & Karte") { TripPlacesMapLink(group: TripLogGroup(entries: entries)) }
+            }
+            Section(entries.count == 1 ? "Fahrtdaten" : "Einzelabschnitte") {
                 ForEach(entries) { trip in
                     VStack(alignment: .leading, spacing: 8) {
-                        Button { editingTrip = trip } label: { TripGroupRow(group: TripLogGroup(entries: [trip])) }
+                        if entries.count > 1 {
+                            TripGroupRow(group: TripLogGroup(entries: [trip]))
+                            TripNameEditorLink(group: TripLogGroup(entries: [trip]))
+                            TripClassificationButtons(ids: [trip.id])
+                        }
+                        LabeledContent("Kilometerstand", value: String(format: "%.1f → %.1f km", trip.startOdometerKm, trip.endOdometerKm))
+                            .font(.caption)
+                        LabeledContent("Verbrauch (geschätzt)", value: String(format: "%.1f kWh/100 km", trip.consumptionKWhPer100Km))
+                            .font(.caption)
+                        Button { editingTrip = trip } label: { Label("Fahrtdaten bearbeiten", systemImage: "slider.horizontal.3") }
                             .buttonStyle(.borderless)
-                        TripNameEditorLink(group: TripLogGroup(entries: [trip]))
-                        TripClassificationButtons(ids: [trip.id])
-                        TripPlacesMapLink(group: TripLogGroup(entries: [trip]))
+                        if entries.count > 1 { TripPlacesMapLink(group: TripLogGroup(entries: [trip])) }
                     }
                 }
+            }
+            Section {
+                Text("BMW-Abrufabschnitte sind nicht zwingend einzelne Fahrten. Zwischen zwei Abrufen können mehrere Fahrten liegen; Zeiten und Orte bitte prüfen.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if entries.count > 1 {
                 Button("Zusammenfassung auflösen") { store.splitTripGroup(ids: ids) }

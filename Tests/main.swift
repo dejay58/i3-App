@@ -300,4 +300,36 @@ expect(VehicleRefreshPolicy.activationIsDue(isStartup: false, lastAttempt: night
 expect(!VehicleRefreshPolicy.activationIsDue(isStartup: false, lastAttempt: nightStart.addingTimeInterval(-59), lastSuccess: nightStart.addingTimeInterval(-59), now: nightStart, remainingQuota: 40), "Foreground activation still debounces quick switching")
 expect(!VehicleRefreshPolicy.activationIsDue(isStartup: true, lastAttempt: nil, lastSuccess: nil, now: nightStart, remainingQuota: 5), "Cold start respects quota reserve")
 expect(!VehicleRefreshPolicy.isDue(lastAttempt: nil, lastSuccess: nil, now: nightStart, remainingQuota: 40, onActivation: false), "Background timer remains prohibited at night")
+var mixedSoC = DemoDataFactory.makeSnapshot(settings: settings)
+mixedSoC.isDemoData = false; mixedSoC.chargingState = .charging
+mixedSoC.socReading = SoCReading(percent: 95, timestamp: tileNow, source: SoCResolver.sources[2])
+mixedSoC.rawDescriptors = [
+    RawDescriptorItem(key: SoCResolver.sources[0], value: "30", unit: "%", timestamp: tileNow.addingTimeInterval(-60)),
+    RawDescriptorItem(key: SoCResolver.sources[2], value: "95", unit: "%", timestamp: tileNow),
+    RawDescriptorItem(key: "vehicle.drivetrain.electricEngine.charging.status", value: "CHARGING", unit: nil, timestamp: tileNow)
+]
+expect(mixedSoC.chargingPowerSample(capacityKWh: 37.9)?.percent == 30, "Newer forecast never masks measured SoC for power calculation")
+expect(mixedSoC.chargingPowerSample(capacityKWh: 37.9)?.source == SoCResolver.sources[0], "Power sample preserves real measurement source")
+mixedSoC.rawDescriptors.removeFirst()
+expect(mixedSoC.chargingPowerSample(capacityKWh: 37.9) == nil, "Forecast alone still cannot generate measured charging power")
+mixedSoC.estimatedChargingPower = nil; mixedSoC.powerReceivedInLastResponse = false
+expect(mixedSoC.chargingPowerAvailabilityReason == "no_measured_soc", "Diagnostic reason identifies unavailable measured SoC")
+var gapEstimator = ChargingPowerEstimatorState()
+gapEstimator.observe(chargeSample(20, 0), isCharging: true, now: chargeStart)
+gapEstimator.observe(nil, isCharging: true, now: chargeStart.addingTimeInterval(900))
+expect(gapEstimator.anchor?.percent == 20, "One missing measurement during charging preserves valid anchor")
+gapEstimator.observe(chargeSample(30, 30), isCharging: true, now: tileNow)
+expect(abs((gapEstimator.estimate?.kilowatts ?? 0) - 7.58) < 0.0001, "Power calculation survives an intermediate missing sample")
+gapEstimator.observe(nil, isCharging: false, now: tileNow)
+expect(gapEstimator.anchor == nil && gapEstimator.estimate == nil, "Charging stop resets preserved estimation")
+var expiringGap = ChargingPowerEstimatorState()
+expiringGap.observe(chargeSample(20, 0), isCharging: true, now: chargeStart)
+expiringGap.observe(nil, isCharging: true, now: chargeStart.addingTimeInterval(5401))
+expect(expiringGap.anchor == nil, "Missing sample cannot preserve anchor beyond ninety minutes")
+let completionEntry = TelematicDataEntryDto(value: FlexibleString("60"), unit: "min", timestamp: "2026-12-04T08:00:00Z")
+expect(ChargingCompletionResolver.resolve(completionEntry, isCharging: true)?.end == chargeStart.addingTimeInterval(3600), "Charging end uses descriptor timestamp plus reported duration not query time")
+expect(ChargingCompletionResolver.resolve(completionEntry, isCharging: false) == nil, "No charging end prediction when not charging")
+expect(ChargingCompletionResolver.resolve(TelematicDataEntryDto(value: FlexibleString("65535"), unit: "min", timestamp: "2026-12-04T08:00:00Z"), isCharging: true) == nil, "Invalid remaining-time sentinel rejected")
+expect(ChargingCompletionResolver.resolve(TelematicDataEntryDto(value: FlexibleString("60"), unit: "min", timestamp: nil), isCharging: true) == nil, "No invented charging end without BMW timestamp")
+expect(ChargingCompletionResolver.resolve(TelematicDataEntryDto(value: FlexibleString("3600"), unit: "s", timestamp: "2026-12-04T08:00:00Z"), isCharging: true)?.reportedMinutes == 60, "Charging-end duration conversion respects seconds")
 print("ALL MODEL CHECKS PASSED")

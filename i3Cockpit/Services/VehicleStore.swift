@@ -518,7 +518,8 @@ final class VehicleStore: ObservableObject {
             if estimator.anchor == nil, let previousRealSnapshot {
                 estimator.advance(previousRealSnapshot.chargingPowerSample(capacityKWh: settings.effectiveNetCapacityKWh), now: Date())
             }
-            estimator.advance(builtSnapshot.chargingPowerSample(capacityKWh: settings.effectiveNetCapacityKWh), now: Date())
+            estimator.observe(builtSnapshot.chargingPowerSample(capacityKWh: settings.effectiveNetCapacityKWh),
+                isCharging: builtSnapshot.chargingState == .charging, now: Date())
             builtSnapshot.estimatedChargingPower = estimator.estimate
             if let data = try? JSONEncoder().encode(estimator) { UserDefaults.standard.set(data, forKey: estimatorKey) }
             self.snapshot = builtSnapshot

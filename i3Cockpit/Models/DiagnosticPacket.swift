@@ -58,6 +58,10 @@ struct DiagnosticSnapshot: Codable {
     let unclassifiedCount: Int
     let lastAttempt: Date?
     let receivedPower: Bool?
+    let powerAvailability: String?
+    let measuredSoCSource: String?
+    let measuredSoCTimestamp: Date?
+    let chargingEnd: Date?
 
     init(snapshot: VehicleSnapshot, trips: [RecordedTrip], lastAttempt: Date?) {
         fetchedAt = snapshot.fetchedAt
@@ -74,6 +78,10 @@ struct DiagnosticSnapshot: Codable {
         unclassifiedCount = trips.filter { $0.category == .unclassified }.count
         self.lastAttempt = lastAttempt
         receivedPower = snapshot.powerReceivedInLastResponse
+        powerAvailability = snapshot.chargingPowerAvailabilityReason
+        measuredSoCSource = snapshot.measuredChargingSoC?.source
+        measuredSoCTimestamp = snapshot.measuredChargingSoC?.timestamp
+        chargingEnd = snapshot.chargingCompletion?.end
     }
 }
 

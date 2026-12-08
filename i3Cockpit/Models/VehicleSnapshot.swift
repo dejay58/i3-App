@@ -89,18 +89,44 @@ struct VehicleSnapshot: Codable, Equatable {
     var estimatedChargingPower: EstimatedChargingPower? = nil
     var powerReceivedInLastResponse: Bool? = nil
 
+    var measuredChargingSoC: SoCReading? {
+        // A newer charging forecast must not mask a real measured SoC source.
+        let keys = Array(SoCResolver.sources.prefix(2))
+        let candidates = rawDescriptors.filter { keys.contains($0.key) }.compactMap { item -> SoCReading? in
+            let entry = TelematicDataEntryDto(value: FlexibleString(item.value), unit: item.unit,
+                timestamp: item.timestamp.map { ISO8601DateParser.formatPreciseUTC($0) })
+            guard let value = entry.doubleValue, value.isFinite, (0...100).contains(value), let time = entry.parsedDate else { return nil }
+            return SoCReading(percent: value, timestamp: time, source: item.key)
+        }
+        return candidates.sorted {
+            if $0.timestamp != $1.timestamp { return ($0.timestamp ?? .distantPast) > ($1.timestamp ?? .distantPast) }
+            return (keys.firstIndex(of: $0.source) ?? 99) < (keys.firstIndex(of: $1.source) ?? 99)
+        }.first
+    }
     func chargingPowerSample(capacityKWh: Double) -> ChargingPowerSample? {
-        guard !isDemoData, chargingState == .charging, let soc = resolvedSoCReading,
-              soc.source != "vehicle.drivetrain.electricEngine.charging.level", let time = soc.timestamp,
+        guard !isDemoData, chargingState == .charging, let soc = measuredChargingSoC, let time = soc.timestamp,
               let statusTime = rawDescriptors.first(where: { $0.key == "vehicle.drivetrain.electricEngine.charging.status" })?.timestamp,
               abs(statusTime.timeIntervalSince(time)) <= 10 * 60 else { return nil }
         return ChargingPowerSample(percent: soc.percent, timestamp: time, capacityKWh: capacityKWh,
             source: soc.source, odometerKm: odometerKm)
     }
+    var chargingPowerAvailabilityReason: String {
+        guard chargingState == .charging else { return "not_charging" }
+        if powerReceivedInLastResponse != false && resolvedChargingPower != nil { return "measured_power" }
+        if estimatedChargingPower != nil { return "estimate_stored" }
+        guard measuredChargingSoC != nil else { return "no_measured_soc" }
+        guard chargingPowerSample(capacityKWh: 37.9) != nil else { return "unsynchronized_soc" }
+        return "awaiting_soc_increase"
+    }
     func chargingPowerPresentation(at date: Date) -> ChargingPowerPresentation? {
         ChargingPowerPresentation.resolve(isCharging: chargingState == .charging,
             measured: powerReceivedInLastResponse == false ? nil : resolvedChargingPower,
             estimate: estimatedChargingPower, now: date)
+    }
+    var chargingCompletion: ChargingCompletionReading? {
+        guard let item = rawDescriptors.first(where: { $0.key == ChargingCompletionResolver.descriptor }) else { return nil }
+        return ChargingCompletionResolver.resolve(TelematicDataEntryDto(value: FlexibleString(item.value), unit: item.unit,
+            timestamp: item.timestamp.map { ISO8601DateParser.formatPreciseUTC($0) }), isCharging: chargingState == .charging)
     }
     var resolvedChargingPower: ChargingPowerReading? {
         if isDemoData, chargingState == .charging, let chargingPowerKW {

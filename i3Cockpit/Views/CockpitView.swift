@@ -30,6 +30,7 @@ struct CockpitView: View {
                     if let snap = store.snapshot {
                         vehicleHeaderCard(snap)
                         SoCFreshnessView(snapshot: snap)
+                        ChargingProgressNote(snapshot: snap)
                         if snap.chargingPowerPresentation(at: Date()) != nil {
                             ChargingPowerCard(snapshot: snap)
                         }

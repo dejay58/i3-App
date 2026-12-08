@@ -250,6 +250,15 @@ struct ChargingPowerEstimatorState: Codable, Equatable {
     var anchor: ChargingPowerSample?
     var estimate: EstimatedChargingPower?
 
+    mutating func observe(_ sample: ChargingPowerSample?, isCharging: Bool, now: Date) {
+        guard isCharging else { advance(nil, now: now); return }
+        guard let sample else {
+            if let old = anchor, now.timeIntervalSince(old.timestamp) > 90 * 60 { anchor = nil }
+            if let old = estimate, now.timeIntervalSince(old.to) > 90 * 60 { estimate = nil }
+            return
+        }
+        advance(sample, now: now)
+    }
     mutating func advance(_ sample: ChargingPowerSample?, now: Date) {
         if let old = estimate, now.timeIntervalSince(old.to) > 90 * 60 { estimate = nil }
         guard let sample, sample.percent.isFinite, (0...100).contains(sample.percent),
@@ -300,5 +309,27 @@ enum ChargingPowerPresentation: Equatable {
         }
         if let measured, measured.kilowatts.isFinite, (0...100).contains(measured.kilowatts) { return .measured(measured) }
         return usableEstimate.map { .estimated($0) }
+    }
+}
+
+struct ChargingCompletionReading: Equatable {
+    let end: Date
+    let timestamp: Date
+    let reportedMinutes: Double
+}
+enum ChargingCompletionResolver {
+    static let descriptor = "vehicle.drivetrain.electricEngine.charging.timeToFullyCharged"
+    static func resolve(_ entry: TelematicDataEntryDto?, isCharging: Bool) -> ChargingCompletionReading? {
+        guard isCharging, let value = entry?.doubleValue, value.isFinite, value > 0,
+              let timestamp = entry?.parsedDate else { return nil }
+        let minutes: Double
+        switch entry?.unit?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "min", "minute", "minutes", nil, "": minutes = value
+        case "s", "sec", "second", "seconds": minutes = value / 60
+        case "h", "hour", "hours": minutes = value * 60
+        default: return nil
+        }
+        guard minutes <= 7 * 24 * 60 else { return nil }
+        return ChargingCompletionReading(end: timestamp.addingTimeInterval(minutes * 60), timestamp: timestamp, reportedMinutes: minutes)
     }
 }

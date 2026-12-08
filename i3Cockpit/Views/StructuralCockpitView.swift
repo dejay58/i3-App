@@ -16,6 +16,7 @@ struct StructuralCockpitView: View {
                     quota
                     if let snapshot = store.snapshot {
                         SoCFreshnessView(snapshot: snapshot)
+                        ChargingProgressNote(snapshot: snapshot)
                         if snapshot.chargingPowerPresentation(at: Date()) != nil {
                             ChargingPowerCard(snapshot: snapshot)
                         }

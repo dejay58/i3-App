@@ -47,8 +47,9 @@ struct ChargingHistoryView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    if let snapshot = store.snapshot, snapshot.chargingPowerPresentation(at: Date()) != nil {
-                        ChargingPowerCard(snapshot: snapshot)
+                    if let snapshot = store.snapshot, snapshot.chargingState == .charging {
+                        ChargingProgressNote(snapshot: snapshot)
+                        if snapshot.chargingPowerPresentation(at: Date()) != nil { ChargingPowerCard(snapshot: snapshot) }
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         Picker("Zeitraum", selection: $period) {

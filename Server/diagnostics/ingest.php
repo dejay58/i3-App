@@ -38,14 +38,16 @@ foreach ($body['events'] as $event) {
 }
 $snap = $body['snapshot'] ?? null;
 if ($snap !== null) {
-    $snapshotKeys = ['fetchedAt','socSource','socTimestamp','chargingState','powerKW','powerTimestamp','estimatedKW','estimateFrom','estimateTo','tripCount','unclassifiedCount','lastAttempt','receivedPower'];
+    $snapshotKeys = ['fetchedAt','socSource','socTimestamp','chargingState','powerKW','powerTimestamp','estimatedKW','estimateFrom','estimateTo','tripCount','unclassifiedCount','lastAttempt','receivedPower','powerAvailability','measuredSoCSource','measuredSoCTimestamp','chargingEnd'];
     if (!is_array($snap) || array_diff(array_keys($snap), $snapshotKeys)) stopWith(400, 'bad_snapshot');
     $sources = ['vehicle.powertrain.electric.battery.stateOfCharge.displayed','vehicle.drivetrain.batteryManagement.header','vehicle.drivetrain.electricEngine.charging.level'];
     if (isset($snap['socSource']) && !in_array($snap['socSource'], $sources, true)) stopWith(400, 'bad_source');
+    if (isset($snap['measuredSoCSource']) && !in_array($snap['measuredSoCSource'], array_slice($sources, 0, 2), true)) stopWith(400, 'bad_measured_source');
+    if (isset($snap['powerAvailability']) && !in_array($snap['powerAvailability'], ['not_charging','measured_power','estimate_stored','no_measured_soc','unsynchronized_soc','awaiting_soc_increase'], true)) stopWith(400, 'bad_power_reason');
     if (!in_array($snap['chargingState'] ?? '', ['CHARGING','PLUGGED_IDLE','COMPLETE','UNPLUGGED','ERROR','UNKNOWN'], true)) stopWith(400, 'bad_charging_state');
     foreach (['powerKW','estimatedKW'] as $key) if (isset($snap[$key]) && (!is_numeric($snap[$key]) || $snap[$key] < 0 || $snap[$key] > 100)) stopWith(400, 'bad_power');
     foreach (['tripCount','unclassifiedCount'] as $key) if (!is_int($snap[$key] ?? null) || $snap[$key] < 0 || $snap[$key] > 1000000) stopWith(400, 'bad_count');
-    foreach (['fetchedAt','socTimestamp','powerTimestamp','estimateFrom','estimateTo','lastAttempt'] as $key) if (isset($snap[$key]) && (!is_string($snap[$key]) || strlen($snap[$key]) > 40 || strtotime($snap[$key]) === false)) stopWith(400, 'bad_snapshot_date');
+    foreach (['fetchedAt','socTimestamp','powerTimestamp','estimateFrom','estimateTo','lastAttempt','measuredSoCTimestamp','chargingEnd'] as $key) if (isset($snap[$key]) && (!is_string($snap[$key]) || strlen($snap[$key]) > 40 || strtotime($snap[$key]) === false)) stopWith(400, 'bad_snapshot_date');
     if (isset($snap['receivedPower']) && !is_bool($snap['receivedPower'])) stopWith(400, 'bad_power_flag');
 }
 foreach (['appVersion','build'] as $key) if (!is_string($body[$key] ?? null) || !preg_match('/^[0-9.]{1,40}$/D', $body[$key])) stopWith(400, 'bad_version');
