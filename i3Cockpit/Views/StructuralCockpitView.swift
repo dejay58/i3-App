@@ -14,7 +14,7 @@ struct StructuralCockpitView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     LastFetchStatusView(snapshot: store.snapshot)
                     notices
-                    quota
+                    if store.cockpitDisplay.showQuota != false { quota }
                     if let snapshot = store.snapshot {
                         ChargingProgressNote(snapshot: snapshot)
                         if snapshot.chargingPowerPresentation(at: Date()) != nil {

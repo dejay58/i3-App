@@ -1,5 +1,5 @@
 name: Upload to TestFlight
-run-name: TestFlight ${{ inputs.marketing_version || '1.3.10' }} · ${{ inputs.runner || 'xcode-27' }} · ${{ github.event_name }}
+run-name: TestFlight ${{ inputs.marketing_version || '1.3.11' }} · ${{ inputs.runner || 'xcode-27' }} · ${{ github.event_name }}
 
 on:
   schedule:
@@ -10,7 +10,7 @@ on:
       marketing_version:
         description: "App-Version (z. B. 1.0.0)"
         required: false
-        default: "1.3.10"
+        default: "1.3.11"
       runner:
         description: "Runner-Pool"
         required: true
@@ -20,7 +20,7 @@ on:
           - xcode-27
           - macos-26-intel
       allow_older_sdk:
-        description: "Älteres SDK einmalig für manuellen Upload erlauben (Apple-Warnmail möglich)"
+        description: "Veraltet: ältere SDK-Uploads sind dauerhaft gesperrt"
         type: boolean
         required: false
         default: false
@@ -85,15 +85,9 @@ jobs:
           SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
           echo "iOS SDK: $SDK_VERSION"
           if [ "${SDK_VERSION%%.*}" -lt 27 ]; then
-            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.allow_older_sdk }}" = "true" ]; then
-              echo "SDK_UPLOAD_ALLOWED=true" >> "$GITHUB_ENV"
-              echo "::warning::Manuell ausdrücklich freigegeben: Upload mit SDK $SDK_VERSION. Die bekannte Apple-SDK-Warnmail ist vorübergehend akzeptiert."
-              echo "### Manueller Upload mit älterem SDK $SDK_VERSION ausdrücklich erlaubt." >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "SDK_UPLOAD_ALLOWED=false" >> "$GITHUB_ENV"
-              echo "::warning::SDK $SDK_VERSION: Nur Kompilierungsprüfung, kein TestFlight-Upload."
-              echo "### Nur Build-Prüfung: SDK $SDK_VERSION; kein Upload zu Apple." >> "$GITHUB_STEP_SUMMARY"
-            fi
+            echo "SDK_UPLOAD_ALLOWED=false" >> "$GITHUB_ENV"
+            echo "::warning::SDK $SDK_VERSION: nur Build-Prüfung, Upload dauerhaft gesperrt. Erforderlich: iOS SDK 27+."
+            echo "### Kein Apple-Upload: SDK $SDK_VERSION ist älter als 27." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "SDK_UPLOAD_ALLOWED=true" >> "$GITHUB_ENV"
             echo "### SDK $SDK_VERSION: Upload zu TestFlight erlaubt." >> "$GITHUB_STEP_SUMMARY"
@@ -120,6 +114,7 @@ jobs:
           swiftc -swift-version 5 -parse-as-library \
             i3Cockpit/Models/*.swift \
             i3Cockpit/Services/BMWCarDataClient.swift \
+            i3Cockpit/Services/SignedAppearanceConfig.swift \
             Tests/NetworkPolicyChecks.swift -o "$RUNNER_TEMP/network-checks"
           "$RUNNER_TEMP/network-checks"
 
@@ -164,7 +159,7 @@ jobs:
           DIAGNOSTIC_UPLOAD_KEY: ${{ secrets.DIAGNOSTIC_UPLOAD_KEY }}
           SECRET_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           SECRET_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
-          MARKETING_VER: ${{ inputs.marketing_version || '1.3.10' }}
+          MARKETING_VER: ${{ inputs.marketing_version || '1.3.11' }}
         run: |
           if [ -z "$DIAGNOSTIC_UPLOAD_KEY" ]; then
             echo "::error::DIAGNOSTIC_UPLOAD_KEY fehlt; Diagnoseversand darf nicht als aktiv ausgeliefert werden."

@@ -2,12 +2,13 @@ import SwiftUI
 
 /// Compact status text, not an empty power tile. Never fabricates a power value.
 struct ChargingProgressNote: View {
+    @EnvironmentObject private var store: VehicleStore
     let snapshot: VehicleSnapshot
     var body: some View {
         if snapshot.chargingState == .charging {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 VStack(alignment: .leading, spacing: 5) {
-                    if let completion = snapshot.chargingCompletion {
+                    if store.cockpitDisplay.showChargingEnd != false, let completion = snapshot.chargingCompletion {
                         if completion.end > context.date {
                             Label("Voraussichtlich fertig: " + completion.end.formatted(date: .omitted, time: .shortened), systemImage: "clock")
                                 .font(.subheadline.weight(.semibold))
@@ -20,7 +21,7 @@ struct ChargingProgressNote: View {
                             Text("BMW-Ladeende-Prognose abgelaufen; kein neuer Endzeitpunkt vorhanden.").font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    if snapshot.chargingPowerPresentation(at: context.date) == nil {
+                    if store.cockpitDisplay.showChargingExplanation != false, snapshot.chargingPowerPresentation(at: context.date) == nil {
                         Text(reason).font(.caption).foregroundStyle(.secondary)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)

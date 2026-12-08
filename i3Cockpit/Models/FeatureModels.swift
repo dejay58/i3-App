@@ -116,10 +116,12 @@ struct AppearanceRelease: Codable, Equatable, Identifiable {
     var notes: [String]
     var accentHex: String?
     var defaultDesign: AppDesign?
+    var cockpit: CockpitDisplayOptions? = nil
     var id: Int { revision }
     var isValid: Bool {
         schemaVersion == 1 && revision > 0 && revision <= 1_000_000
             && minimumBuildVersion.range(of: "^[0-9]{1,3}(\\.[0-9]{1,3}){0,2}$", options: .regularExpression) != nil && notes.count <= 10 && notes.allSatisfy { $0.count <= 240 }
+            && (cockpit?.isValid ?? true)
             && (accentHex == nil || accentHex!.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) != nil)
     }
 }
@@ -331,5 +333,22 @@ enum ChargingCompletionResolver {
         }
         guard minutes <= 7 * 24 * 60 else { return nil }
         return ChargingCompletionReading(end: timestamp.addingTimeInterval(minutes * 60), timestamp: timestamp, reportedMinutes: minutes)
+    }
+}
+
+struct CockpitDisplayOptions: Codable, Equatable {
+    var showLastFetch: Bool? = nil
+    var lastFetchLabel: String? = nil
+    var showQuota: Bool? = nil
+    var showChargingExplanation: Bool? = nil
+    var showChargingEnd: Bool? = nil
+    var showChargingPower: Bool? = nil
+    var powerTitle: String? = nil
+    var compactTripRows: Bool? = nil
+    var isValid: Bool {
+        [lastFetchLabel, powerTitle].allSatisfy { text in
+            guard let text else { return true }
+            return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.count <= 80 && !text.contains("\n")
+        }
     }
 }

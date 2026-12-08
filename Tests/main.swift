@@ -332,4 +332,18 @@ expect(ChargingCompletionResolver.resolve(completionEntry, isCharging: false) ==
 expect(ChargingCompletionResolver.resolve(TelematicDataEntryDto(value: FlexibleString("65535"), unit: "min", timestamp: "2026-12-04T08:00:00Z"), isCharging: true) == nil, "Invalid remaining-time sentinel rejected")
 expect(ChargingCompletionResolver.resolve(TelematicDataEntryDto(value: FlexibleString("60"), unit: "min", timestamp: nil), isCharging: true) == nil, "No invented charging end without BMW timestamp")
 expect(ChargingCompletionResolver.resolve(TelematicDataEntryDto(value: FlexibleString("3600"), unit: "s", timestamp: "2026-12-04T08:00:00Z"), isCharging: true)?.reportedMinutes == 60, "Charging-end duration conversion respects seconds")
+var otaOptions = CockpitDisplayOptions()
+otaOptions.lastFetchLabel = "Letzter Abruf"
+expect(otaOptions.isValid, "Prepared OTA display labels accepted")
+otaOptions.powerTitle = String(repeating: "x", count: 81)
+expect(!otaOptions.isValid, "Excessively long OTA label rejected")
+otaOptions.powerTitle = "Leistung\n<script>"
+expect(!otaOptions.isValid, "Multiline OTA labels rejected")
+var otaRelease = AppearanceRelease(schemaVersion: 1, revision: 2, minimumBuildVersion: "1.3.11", notes: [], accentHex: nil, defaultDesign: nil)
+otaRelease.cockpit = CockpitDisplayOptions(showLastFetch: true, lastFetchLabel: "Letzter Abruf", showQuota: false)
+expect(otaRelease.isValid, "Known OTA display toggles validate")
+let otaRoundTrip = try decoder.decode(AppearanceRelease.self, from: encoder.encode(otaRelease))
+expect(otaRoundTrip.cockpit?.showQuota == false, "OTA display options survive persisted decoding")
+let oldRelease = try decoder.decode(AppearanceRelease.self, from: Data("{\"schemaVersion\":1,\"revision\":1,\"minimumBuildVersion\":\"1.2.0\",\"notes\":[]}".utf8))
+expect(oldRelease.isValid && oldRelease.cockpit == nil, "Older configuration stays decodable with default options")
 print("ALL MODEL CHECKS PASSED")

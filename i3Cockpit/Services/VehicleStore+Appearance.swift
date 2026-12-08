@@ -6,18 +6,23 @@ extension VehicleStore {
     func appearanceNeedsBuild(_ release: AppearanceRelease) -> Bool {
         installedVersion.compare(release.minimumBuildVersion, options: .numeric) == .orderedAscending
     }
+    var cockpitDisplay: CockpitDisplayOptions { activeAppearance?.cockpit ?? CockpitDisplayOptions() }
+    var automaticAppearanceUpdates: Bool {
+        get { UserDefaults.standard.object(forKey: "i3cockpit.appearance.auto") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "i3cockpit.appearance.auto"); objectWillChange.send() }
+    }
     func loadAppearance() {
-        guard let data = UserDefaults.standard.data(forKey: "i3cockpit.appearance.v1"),
-              let release = try? JSONDecoder().decode(AppearanceRelease.self, from: data), release.isValid,
+        guard let data = UserDefaults.standard.data(forKey: "i3cockpit.appearance.signed.v2"),
+              let release = try? SignedAppearanceConfig.verifiedRelease(from: data),
               !appearanceNeedsBuild(release) else { return }
         activeAppearance = release
     }
     func checkAppearanceUpdate(onActivation: Bool = false) async {
         guard !isCheckingAppearance else { return }
-        guard onActivation || Date().timeIntervalSince(lastAppearanceCheck ?? .distantPast) >= 1800 else { return }
+        guard onActivation || Date().timeIntervalSince(lastAppearanceCheck ?? .distantPast) >= 300 else { return }
         lastAppearanceCheck = Date(); isCheckingAppearance = true
         defer { isCheckingAppearance = false }
-        guard let url = URL(string: "https://raw.githubusercontent.com/dejay58/i3-App/main/Config/app-config.json") else { return }
+        guard let url = URL(string: "https://ki.dronepix.at/BMWCockpit/config/app-config.signed.json") else { return }
         do {
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
             request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -26,20 +31,32 @@ extension VehicleStore {
                 appearanceUpdateStatus = "Konfiguration derzeit nicht erreichbar; gespeicherter Stand bleibt aktiv."
                 return
             }
-            let release = try JSONDecoder().decode(AppearanceRelease.self, from: data)
-            guard release.isValid else { appearanceUpdateStatus = "Unbekannte oder ungültige Konfiguration abgelehnt."; return }
+            let release = try SignedAppearanceConfig.verifiedRelease(from: data)
             let currentRevision = max(1, activeAppearance?.revision ?? 1)
             if release.revision > currentRevision || appearanceNeedsBuild(release) {
-                appearanceUpdate = release
-                appearanceUpdateStatus = appearanceNeedsBuild(release) ? "Neue native Version erfordert TestFlight." : "Neue Konfiguration verfügbar."
+                if appearanceNeedsBuild(release) {
+                    appearanceUpdate = release
+                    appearanceUpdateStatus = "Neue native Version erfordert TestFlight."
+                } else if automaticAppearanceUpdates {
+                    acceptAppearance(release, signedData: data)
+                } else {
+                    UserDefaults.standard.set(data, forKey: "i3cockpit.appearance.pending.signed")
+                    appearanceUpdate = release
+                    appearanceUpdateStatus = "Neue geprüfte Konfiguration verfügbar."
+                }
             } else { appearanceUpdateStatus = "Konfiguration aktuell (Revision \(currentRevision))." }
         } catch { appearanceUpdateStatus = "Update-Prüfung nicht möglich; gespeicherte Konfiguration bleibt aktiv." }
     }
+    private func acceptAppearance(_ release: AppearanceRelease, signedData: Data) {
+        UserDefaults.standard.set(signedData, forKey: "i3cockpit.appearance.signed.v2")
+        activeAppearance = release; appearanceUpdate = nil
+        appearanceUpdateStatus = "Konfiguration Revision \(release.revision) automatisch übernommen."
+    }
     func applyAppearanceUpdate() {
-        guard let release = appearanceUpdate, release.isValid, !appearanceNeedsBuild(release) else { return }
-        if let data = try? JSONEncoder().encode(release) { UserDefaults.standard.set(data, forKey: "i3cockpit.appearance.v1") }
-        activeAppearance = release
-        appearanceUpdate = nil
-        appearanceUpdateStatus = "Konfiguration Revision \(release.revision) übernommen."
+        guard let data = UserDefaults.standard.data(forKey: "i3cockpit.appearance.pending.signed"),
+              let release = try? SignedAppearanceConfig.verifiedRelease(from: data),
+              !appearanceNeedsBuild(release), release.revision > (activeAppearance?.revision ?? 1) else { return }
+        acceptAppearance(release, signedData: data)
+        UserDefaults.standard.removeObject(forKey: "i3cockpit.appearance.pending.signed")
     }
 }

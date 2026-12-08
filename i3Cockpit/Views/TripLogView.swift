@@ -160,6 +160,10 @@ struct TripGroupRow: View {
                 if group.entries.count > 1 { Text("· \(group.entries.count) Abschnitte") }
                 Spacer(minLength: 0)
             }.font(.caption).foregroundStyle(.secondary)
+            if store.cockpitDisplay.compactTripRows == false {
+                Text(String(format: "%.1f → %.1f km", group.first.startOdometerKm, group.last.endOdometerKm))
+                    .font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
             HStack(spacing: 6) {
                 Text(group.category.title).font(.caption.weight(.medium))
                 if group.entries.contains(where: { $0.boundsConfirmed != true }) {

@@ -2,12 +2,13 @@ import SwiftUI
 
 struct ChargingPowerCard: View {
     @Environment(\.appTheme) private var theme
+    @EnvironmentObject private var store: VehicleStore
     let snapshot: VehicleSnapshot
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            if let presentation = snapshot.chargingPowerPresentation(at: context.date) {
+            if store.cockpitDisplay.showChargingPower != false, let presentation = snapshot.chargingPowerPresentation(at: context.date) {
                 VStack(alignment: .leading, spacing: 9) {
-                    Label("Ladeleistung", systemImage: "bolt.circle.fill").font(.headline)
+                    Label(store.cockpitDisplay.powerTitle ?? "Ladeleistung", systemImage: "bolt.circle.fill").font(.headline)
                     switch presentation {
                     case .estimated(let estimate):
                         Text(String(format: "≈ %.1f kW", estimate.kilowatts))

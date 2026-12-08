@@ -47,6 +47,16 @@ final class CacheCheckProtocol: URLProtocol {
                   request.value(forHTTPHeaderField: "Pragma") == "no-cache" else { fatalError("Cache bypass headers missing") }
         }
         guard metadataLogged else { fatalError("Response cache diagnostics missing") }
+        let signed = try Data(contentsOf: URL(fileURLWithPath: "Config/app-config.signed.json"))
+        let release = try SignedAppearanceConfig.verifiedRelease(from: signed)
+        guard release.revision >= 2, release.cockpit != nil else { fatalError("Signed OTA config failed") }
+        var object = try JSONSerialization.jsonObject(with: signed) as! [String: String]
+        object["payload"] = Data("{}".utf8).base64EncodedString()
+        do {
+            _ = try SignedAppearanceConfig.verifiedRelease(from: JSONSerialization.data(withJSONObject: object))
+            fatalError("Tampered OTA config accepted")
+        } catch {}
+        print("SIGNED OTA CHECKS PASSED: authentic config accepted and tampered payload rejected")
         print("NETWORK POLICY CHECKS PASSED: two intercepted requests, changed SoC, bypass policy, quota count, safe metadata")
     }
 }

@@ -24,10 +24,12 @@ struct AppearanceSettingsView: View {
                     }.buttonStyle(.plain)
                 }
             }
-            Section("Konfigurationsupdates") {
+            Section("Automatische Anzeigeupdates · OTA") {
+                Toggle("Anzeigeupdates automatisch übernehmen", isOn: Binding(get: { store.automaticAppearanceUpdates }, set: { store.automaticAppearanceUpdates = $0 }))
+                Text("Aktive Konfiguration: Revision \(store.activeAppearance?.revision ?? 1)").font(.caption)
                 Button("Jetzt nach Updates suchen") { Task { await store.checkAppearanceUpdate(onActivation: true) } }
                 if let status = store.appearanceUpdateStatus { Text(status).font(.caption) }
-                Text("Beim Öffnen und alle 30 Minuten in der geöffneten App. Kein BMW-Abruf. Nur geprüfte Designparameter, Konfiguration und Release Notes werden nach Bestätigung übernommen – kein nachgeladener Programmcode. Neue native Funktionen benötigen weiterhin TestFlight.")
+                Text("Beim Öffnen und alle 5 Minuten in der geöffneten App. Signierte Texte, Farben und vorbereitete Anzeigeoptionen werden automatisch übernommen, ohne BMW-Abruf. Offline bleibt der letzte geprüfte Stand erhalten. Kein nachgeladener Programmcode: neue Funktionen und Berechnungen brauchen weiterhin TestFlight.")
                     .font(.caption).foregroundStyle(.secondary)
                 if let notes = store.activeAppearance?.notes {
                     ForEach(notes, id: \.self) { Text("• " + $0).font(.caption) }

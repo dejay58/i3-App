@@ -1,12 +1,19 @@
 {
   "schemaVersion": 1,
-  "revision": 1,
-  "minimumBuildVersion": "1.2.0",
+  "revision": 2,
+  "minimumBuildVersion": "1.3.11",
   "notes": [
-    "Sparsame Abrufe: automatisch nur 08–20 Uhr und frühestens alle 30 Minuten.",
-    "Eigene Ortsnamen mit 100-m-Radius und Rundfahrt-Zusammenfassungen.",
-    "Zwei zusätzliche Designs und umschaltbare Ladestatistik."
+    "Anzeigeparameter werden automatisch und signaturgeprüft übernommen.",
+    "Kompakte Abrufzeile und übersichtliche Fahrtenliste."
   ],
-  "accentHex": "#28C8ED",
-  "defaultDesign": "classic"
+  "cockpit": {
+    "showLastFetch": true,
+    "lastFetchLabel": "Letzter erfolgreicher Abruf",
+    "showQuota": true,
+    "showChargingExplanation": true,
+    "showChargingEnd": true,
+    "showChargingPower": true,
+    "powerTitle": "Ladeleistung",
+    "compactTripRows": true
+  }
 }

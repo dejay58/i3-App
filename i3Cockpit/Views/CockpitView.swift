@@ -27,7 +27,7 @@ struct CockpitView: View {
                         errorBanner(text: error)
                     }
 
-                    if store.isConnectedToBMW { dailyQuotaCard }
+                    if store.isConnectedToBMW && store.cockpitDisplay.showQuota != false { dailyQuotaCard }
                     if let snap = store.snapshot {
                         vehicleHeaderCard(snap)
                         ChargingProgressNote(snapshot: snap)
