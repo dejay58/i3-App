@@ -118,6 +118,16 @@ extension VehicleStore {
         return nil
     }
 
+    func splitTrip(id: UUID, at odometer: Double, time: Date, place: String) -> Bool {
+        guard snapshot?.isDemoData == false, cachedVIN != nil,
+              let index = trips.firstIndex(where: { $0.id == id }),
+              let parts = TripSplitting.split(trips[index], at: odometer, time: time, place: place) else { return false }
+        trips.replaceSubrange(index...index, with: parts)
+        persistSnapshotAndLists()
+        logRuntime("Fahrtenbuch", "Eintrag manuell in zwei Abschnitte geteilt; Original gesichert")
+        return true
+    }
+
     func splitTripGroup(ids: Set<UUID>) {
         for index in trips.indices where ids.contains(trips[index].id) {
             trips[index].manualGroupID = nil

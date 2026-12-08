@@ -12,7 +12,7 @@ struct TripLogDocument: FileDocument {
 struct TripLogView: View {
     @Environment(\.appTheme) private var theme
     @EnvironmentObject private var store: VehicleStore
-    @State private var filter: TripClassification? = nil
+    @State private var filter: TripListFilter = .all
     @State private var selecting = false
     @State private var selected = Set<UUID>()
     @State private var message: String?
@@ -22,7 +22,7 @@ struct TripLogView: View {
     @State private var document = TripLogDocument(data: Data())
 
     private var canEdit: Bool { store.cachedVIN != nil && store.snapshot?.isDemoData != true }
-    private var groups: [TripLogGroup] { store.tripLogGroups.filter { filter == nil || $0.category == filter } }
+    private var groups: [TripLogGroup] { store.tripLogGroups.filter { filter.includes($0.category) } }
 
     var body: some View {
         NavigationStack {
@@ -31,11 +31,9 @@ struct TripLogView: View {
                     Text("BMW-basiertes Fahrtenbuch · \(store.unclassifiedTripsCount) offen")
                         .font(.headline)
                     Picker("Anzeigen", selection: $filter) {
-                        Text("Alle").tag(Optional<TripClassification>.none)
-                        ForEach(TripClassification.allCases) { category in
-                            Text(category.title).tag(Optional(category))
-                        }
-                    }
+                        ForEach(TripListFilter.allCases) { option in Text(option.title).tag(option) }
+                    }.pickerStyle(.segmented)
+
                 }
                 if selecting {
                     Section("Zusammenfassen") {
@@ -70,6 +68,7 @@ struct TripLogView: View {
                                 }
                             }
                         }
+                        .listRowBackground(TripListFilter.business.includes(group.category) ? Color.orange.opacity(0.12) : theme.card)
                     }
                 }
             }
@@ -148,10 +147,16 @@ struct TripGroupRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(group.first.startTime.formatted(date: .abbreviated, time: .omitted))
+                Text(dateLabel)
                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
                 Text(String(format: "%.1f km", group.distanceKm)).font(.headline).monospacedDigit()
+            }
+            if TripListFilter.business.includes(group.category) {
+                Label(group.category.title, systemImage: "briefcase.fill")
+                    .font(.caption.weight(.bold)).foregroundStyle(.orange)
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(Color.orange.opacity(0.14), in: Capsule())
             }
             if let name = TripNaming.customTitle(for: group) { Text(name).font(.headline) }
             Text(store.routeSummary(for: group)).font(.subheadline.weight(.semibold)).lineLimit(2)
@@ -165,12 +170,17 @@ struct TripGroupRow: View {
                     .font(.caption.monospaced()).foregroundStyle(.secondary)
             }
             HStack(spacing: 6) {
-                Text(group.category.title).font(.caption.weight(.medium))
+                if !TripListFilter.business.includes(group.category) { Text(group.category.title).font(.caption.weight(.medium)) }
                 if group.entries.contains(where: { $0.boundsConfirmed != true }) {
-                    Text("· Angaben prüfen").font(.caption2).foregroundStyle(.orange)
+                    Text("Angaben prüfen").font(.caption2).foregroundStyle(.orange)
                 }
             }
         }.padding(.vertical, 6)
+    }
+    private var dateLabel: String {
+        let start = group.first.startTime.formatted(date: .abbreviated, time: .omitted)
+        guard !VehicleRefreshPolicy.viennaCalendar.isDate(group.first.startTime, inSameDayAs: group.last.endTime) else { return start }
+        return start + " – " + group.last.endTime.formatted(date: .abbreviated, time: .omitted)
     }
 }
 
@@ -179,6 +189,7 @@ struct TripGroupDetailView: View {
     @EnvironmentObject private var store: VehicleStore
     let ids: Set<UUID>
     @State private var editingTrip: RecordedTrip?
+    @State private var splittingTrip: RecordedTrip?
     private var entries: [RecordedTrip] { store.trips.filter { ids.contains($0.id) }.sorted { $0.startTime < $1.startTime } }
     var body: some View {
         List {
@@ -206,6 +217,12 @@ struct TripGroupDetailView: View {
                             .font(.caption)
                         Button { editingTrip = trip } label: { Label("Fahrtdaten bearbeiten", systemImage: "slider.horizontal.3") }
                             .buttonStyle(.borderless)
+                        Button { splittingTrip = trip } label: { Label("Fahrt teilen", systemImage: "scissors") }
+                            .buttonStyle(.borderless)
+                        if trip.splitSourceID != nil {
+                            Text("Manuell geteilter Abschnitt · Energie und Zwischen-SoC anteilig geschätzt. Original im JSON-Export erhalten.")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
                         if entries.count > 1 { TripPlacesMapLink(group: TripLogGroup(entries: [trip])) }
                     }
                 }
@@ -220,6 +237,7 @@ struct TripGroupDetailView: View {
         }
         .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Fahrtdetails")
         .sheet(item: $editingTrip) { trip in TripEditorView(trip: trip) }
+        .sheet(item: $splittingTrip) { trip in TripSplitView(trip: trip) }
     }
 }
 

@@ -59,7 +59,7 @@ struct TripLogSettingsView: View {
                     .font(.caption)
             }
             Section("Zusammenfassen") {
-                Text("Aufeinanderfolgende, als privat markierte Fahrten desselben Tages werden bei passenden Kilometerständen gruppiert. Geschäftliche und ungeklärte Fahrten unterbrechen die Tagesgruppe. Geschäftliches wird nur manuell zusammengefasst. Originale bleiben erhalten.")
+                Text("Erst nach Tagesende: Nur vollständig privat zugeordnete Tage werden bei passenden Kilometerständen gruppiert, auch über direkt aufeinanderfolgende reine Privattage. Eine geschäftliche oder offene Fahrt sperrt ihren gesamten Tag. Geschäftliches wird nie automatisch gruppiert. Neuberechnung beim Öffnen/Aktualisieren, Originale bleiben erhalten. Geschäftliche Abschnitte lassen sich in den Details manuell teilen.")
                     .font(.caption)
             }
         }.scrollContentBackground(.hidden).background(theme.background).navigationTitle("Fahrtenbuch-Einstellungen").navigationBarTitleDisplayMode(.inline)

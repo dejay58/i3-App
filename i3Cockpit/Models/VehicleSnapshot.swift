@@ -247,6 +247,8 @@ struct RecordedTrip: Codable, Identifiable, Equatable {
     var originalBeganAt: Date? = nil
     var originalEndedAt: Date? = nil
     var changeHistory: [String]? = nil
+    var splitOriginalData: Data? = nil
+    var splitSourceID: UUID? = nil
     var startCoordinate: GeoCoordinate? = nil
     var endCoordinate: GeoCoordinate? = nil
     var startPlaceIsManual: Bool? = nil
