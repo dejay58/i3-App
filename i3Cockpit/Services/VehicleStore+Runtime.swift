@@ -66,7 +66,7 @@ extension VehicleStore {
             if let error = self.errorMessage {
                 self.statusBannerMessage = "Start-/Vordergrundabruf fehlgeschlagen: " + error
             } else {
-                self.statusBannerMessage = "Start-/Vordergrundabruf: " + (self.lastRefreshSummary ?? "beendet; BMW-Datenzeit beachten")
+                self.statusBannerMessage = nil
             }
         }
         activationRefreshTask = task

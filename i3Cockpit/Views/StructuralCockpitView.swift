@@ -12,10 +12,10 @@ struct StructuralCockpitView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    LastFetchStatusView(snapshot: store.snapshot)
                     notices
                     quota
                     if let snapshot = store.snapshot {
-                        SoCFreshnessView(snapshot: snapshot)
                         ChargingProgressNote(snapshot: snapshot)
                         if snapshot.chargingPowerPresentation(at: Date()) != nil {
                             ChargingPowerCard(snapshot: snapshot)

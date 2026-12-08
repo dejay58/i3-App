@@ -12,6 +12,7 @@ struct CockpitView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    LastFetchStatusView(snapshot: store.snapshot)
                     if store.unclassifiedTripsCount > 0 {
                         NavigationLink { TripLogView() } label: {
                             Label("\(store.unclassifiedTripsCount) Fahrt(en) noch zuordnen", systemImage: "car.badge.gearshape")
@@ -29,7 +30,6 @@ struct CockpitView: View {
                     if store.isConnectedToBMW { dailyQuotaCard }
                     if let snap = store.snapshot {
                         vehicleHeaderCard(snap)
-                        SoCFreshnessView(snapshot: snap)
                         ChargingProgressNote(snapshot: snap)
                         if snap.chargingPowerPresentation(at: Date()) != nil {
                             ChargingPowerCard(snapshot: snap)
