@@ -73,12 +73,6 @@ struct TripLogView: View {
                 }
             }
             .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Fahrtenbuch")
-            .navigationDestination(item: $store.notificationTripTarget) { target in
-                NotificationTripDetailView(target: target)
-            }
-            .onChange(of: store.notificationTripTarget) { _, target in
-                if target != nil { editingTrip = nil; selecting = false; selected = [] }
-            }
             .task { await store.resolveTripPlaces(limit: 12) }
             .refreshable { await store.refreshVehicleData() }
             .safeAreaInset(edge: .bottom) {

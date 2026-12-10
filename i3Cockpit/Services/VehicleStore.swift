@@ -718,11 +718,11 @@ final class VehicleStore: ObservableObject {
     }
 
     func openTripFromNotification(id: UUID, vin: String) {
-        notificationTripTarget = TripNotificationTarget(tripID: id, vin: vin)
         if let cost = costSessionToEdit {
             costPromptQueue.insert(cost, at: 0)
             costSessionToEdit = nil
         }
+        notificationTripTarget = TripNotificationTarget(tripID: id, vin: vin)
         logRuntime("Mitteilung", "Öffne angeforderte Fahrt \(id)")
     }
 

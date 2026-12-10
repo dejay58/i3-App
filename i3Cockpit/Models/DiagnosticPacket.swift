@@ -26,6 +26,7 @@ struct DiagnosticEvent: Codable {
         else if message.contains("abgelaufen") { code = "expired" }
         else if message.contains("neuer abschnitt") { code = "trip_detected" }
         else if message.contains("zuordnung") { code = "classification" }
+        else if event.area == "Mitteilung" && message.contains("angezeigt") { code = "succeeded" }
         else if message.contains("öffne") { code = "opened" }
         else if message.contains("quelle=") { code = "sample" }
         else if message.contains("http") || message.contains("api-abruf(e)") { code = "response" }
