@@ -20,7 +20,7 @@ on:
           - xcode-27
           - macos-26-intel
       allow_older_sdk:
-        description: "Veraltet: ältere SDK-Uploads sind dauerhaft gesperrt"
+        description: "Explizite Notfallfreigabe ausschließlich für Reparaturversion 1.3.13"
         type: boolean
         required: false
         default: false
@@ -85,9 +85,13 @@ jobs:
           SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
           echo "iOS SDK: $SDK_VERSION"
           if [ "${SDK_VERSION%%.*}" -lt 27 ]; then
-            echo "SDK_UPLOAD_ALLOWED=false" >> "$GITHUB_ENV"
-            echo "::warning::SDK $SDK_VERSION: nur Build-Prüfung, Upload dauerhaft gesperrt. Erforderlich: iOS SDK 27+."
-            echo "### Kein Apple-Upload: SDK $SDK_VERSION ist älter als 27." >> "$GITHUB_STEP_SUMMARY"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.allow_older_sdk }}" = "true" ] && [ "${{ inputs.marketing_version }}" = "1.3.13" ]; then
+              echo "SDK_UPLOAD_ALLOWED=true" >> "$GITHUB_ENV"
+              echo "::warning::Vom Nutzer ausdrücklich freigegebener Reparatur-Upload 1.3.13 mit SDK $SDK_VERSION. Apple-SDK-Warnmail möglich."
+            else
+              echo "SDK_UPLOAD_ALLOWED=false" >> "$GITHUB_ENV"
+              echo "::warning::SDK $SDK_VERSION: nur Build-Prüfung, kein Upload ohne gezielte Reparaturfreigabe."
+            fi
           else
             echo "SDK_UPLOAD_ALLOWED=true" >> "$GITHUB_ENV"
             echo "### SDK $SDK_VERSION: Upload zu TestFlight erlaubt." >> "$GITHUB_STEP_SUMMARY"
