@@ -55,7 +55,7 @@ struct CockpitView: View {
                 .padding(.vertical, 12)
             }
             .background(theme.background)
-            .scrollContentBackground(.hidden).background(theme.background).navigationTitle("i3 Cockpit")
+            .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Mein BMW")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
