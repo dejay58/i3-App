@@ -13,7 +13,7 @@ extension VehicleStore {
         let key = "diagnostics.installationID"
         let id = UserDefaults.standard.string(forKey: key).flatMap(UUID.init(uuidString:)) ?? UUID()
         UserDefaults.standard.set(id.uuidString, forKey: key)
-        return DiagnosticPacket(installationID: id,
+        var packet = DiagnosticPacket(installationID: id,
             appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
             build: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0", now: Date(),
             remainingQuota: remainingDailyQuota,
@@ -21,6 +21,8 @@ extension VehicleStore {
             lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
             snapshot: snapshot.flatMap { $0.isDemoData ? nil : DiagnosticSnapshot(snapshot: $0, trips: trips, lastAttempt: lastRefreshAttempt) },
             events: runtimeEvents)
+        packet.crashDebug = CrashDebugRecorder.shared.snapshot()
+        return packet
     }
     func scheduleDiagnostics(urgent: Bool = false) {
         DiagnosticUploadService.shared.schedule(urgent: urgent) { [weak self] in

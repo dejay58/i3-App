@@ -12,16 +12,22 @@ final class TripNotificationService: NSObject, UNUserNotificationCenterDelegate 
     var onOpenTrip: ((UUID, String) -> Void)?
 
     func activateRouting() {
+        CrashDebugRecorder.shared.mark("root_ready")
         uiReady = true
         deliverPendingRoute()
     }
     private func deliverPendingRoute() {
         guard uiReady, let route = pendingRoute, let open = onOpenTrip else { return }
+        CrashDebugRecorder.shared.mark("route_delivering")
         pendingRoute = nil
         if let category = route.classification {
+            CrashDebugRecorder.shared.mark("classification_start")
             onClassification?(route.target.tripID, route.target.vin, category)
+            CrashDebugRecorder.shared.mark("classification_end")
         }
+        CrashDebugRecorder.shared.mark("open_trip_start")
         open(route.target.tripID, route.target.vin)
+        CrashDebugRecorder.shared.mark("open_trip_end")
     }
 
     override private init() {
@@ -63,11 +69,16 @@ final class TripNotificationService: NSObject, UNUserNotificationCenterDelegate 
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse) async {
+        CrashDebugRecorder.shared.mark("notification_received")
         let info = response.notification.request.content.userInfo
         guard let route = NotificationTripRoute.parse(tripID: info["tripID"] as? String,
             vin: info["vin"] as? String, action: response.actionIdentifier,
-            isDefaultTap: response.actionIdentifier == UNNotificationDefaultActionIdentifier) else { return }
+            isDefaultTap: response.actionIdentifier == UNNotificationDefaultActionIdentifier) else {
+                CrashDebugRecorder.shared.mark("notification_invalid"); return
+            }
+        CrashDebugRecorder.shared.mark("notification_parsed")
         await MainActor.run {
+            CrashDebugRecorder.shared.mark("route_queued")
             self.pendingRoute = route
             self.deliverPendingRoute()
         }

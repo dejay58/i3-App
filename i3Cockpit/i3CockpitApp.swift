@@ -14,6 +14,7 @@ struct i3CockpitApp: App {
                 .preferredColorScheme(store.design == .paper ? .light : ((store.design == .instrument || store.settings.forceDarkAppearance) ? .dark : nil))
                 .task(id: scenePhase) {
                     guard scenePhase == .active else { return }
+                    CrashDebugRecorder.shared.mark("app_active")
                     store.logRuntime("App", "Vordergrund betreten")
                     store.scheduleDiagnostics(urgent: true)
                     async let appearanceCheck: Void = store.checkAppearanceUpdate(onActivation: true)
@@ -27,11 +28,15 @@ struct i3CockpitApp: App {
                         catch { break }
                     }
                 }
+                .onReceive(NotificationCenter.default.publisher(for: .crashDiagnosticAvailable)) { _ in
+                    store.scheduleDiagnostics(urgent: true)
+                }
                 .onChange(of: scenePhase, initial: true) { _, newPhase in
                     if newPhase == .active {
                         Task { await store.refreshOnActivation() }
                     }
                     if newPhase == .background {
+                        CrashDebugRecorder.shared.mark("app_background")
                         store.logRuntime("App", "Hintergrund betreten")
                         Task { await store.sendDiagnosticsNow() }
                         store.logRuntime("Hintergrund", TripNotificationService.shared.scheduleRefresh())

@@ -130,6 +130,9 @@ final class DiagnosticUploadService: NSObject, ObservableObject, URLSessionTaskD
             if let data = try? Data(contentsOf: self.queueURL),
                let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                object["packetID"] as? String == expected {
+                if let packet = try? JSONDecoder.diagnosticDecoder.decode(DiagnosticPacket.self, from: data) {
+                    CrashDebugRecorder.shared.acknowledge(packet.crashDebug?.reports.map(\.id) ?? [])
+                }
                 try? FileManager.default.removeItem(at: self.queueURL)
             }
             self.setStatus("Vom Server bestätigt. Erfolgreiche und fehlgeschlagene Abrufe werden automatisch protokolliert.")
@@ -151,9 +154,20 @@ final class DiagnosticUploadService: NSObject, ObservableObject, URLSessionTaskD
 }
 
 final class DiagnosticAppDelegate: NSObject, UIApplicationDelegate {
+    override init() {
+        super.init()
+        CrashDebugRecorder.shared.start()
+    }
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
+        CrashDebugRecorder.shared.mark("background_upload_wake")
         guard identifier == DiagnosticUploadService.sessionIdentifier else { completionHandler(); return }
         Task { @MainActor in DiagnosticUploadService.shared.reconnect(completion: completionHandler) }
+    }
+}
+
+private extension JSONDecoder {
+    static var diagnosticDecoder: JSONDecoder {
+        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601; return decoder
     }
 }

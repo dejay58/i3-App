@@ -387,4 +387,22 @@ expect(NotificationTripRoute.parse(tripID: "bad", vin: exactNotificationVIN, act
 expect(NotificationTripRoute.parse(tripID: notificationID.uuidString, vin: "", action: "default", isDefaultTap: true) == nil, "Missing notification VIN cannot route to current vehicle")
 expect(NotificationTripRoute.parse(tripID: notificationID.uuidString, vin: "WBY1234567890123/", action: "default", isDefaultTap: true) == nil, "Malformed notification VIN rejected safely")
 expect(NotificationTripRoute.parse(tripID: notificationID.uuidString, vin: exactNotificationVIN, action: "dismiss", isDefaultTap: false) == nil, "Dismissing notification never opens or edits a trip")
+let metricID = UUID().uuidString
+let metricFrame: [String: Any] = ["binaryUUID": metricID, "address": 12345, "offsetIntoBinary": 500, "binaryName": "/private/SECRET_PATH", "subFrames": [["binaryUUID": metricID, "offsetIntoBinary": 222]]]
+let metricStack: [String: Any] = ["threadAttributed": true, "callStackRootFrames": [metricFrame]]
+let metricCrash: [String: Any] = ["exceptionType": 6, "signal": 6, "terminationReason": "SECRET_TOKEN_ACCOUNT", "diagnosticMetaData": ["appBuildVersion": "1.3.14", "userInfo": "PRIVATE_VIN"], "callStackTree": ["callStacks": [metricStack]]]
+let metricFixture: [String: Any] = ["crashDiagnostics": [metricCrash]]
+let filteredMetric = CrashDiagnosticSanitizer.sanitize(try JSONSerialization.data(withJSONObject: metricFixture))!
+expect(filteredMetric.contains(metricID) && filteredMetric.contains("offsetIntoBinary") && filteredMetric.contains("222"), "Crash diagnostics retain UUID and stack offsets for symbolication")
+expect(!filteredMetric.contains("SECRET") && !filteredMetric.contains("PRIVATE_VIN") && !filteredMetric.contains("terminationReason") && !filteredMetric.contains("binaryName"), "Crash diagnostics strip reason texts paths and arbitrary metadata")
+expect(filteredMetric.contains("signal") && filteredMetric.contains("exceptionType"), "Crash diagnostics preserve numeric termination signals")
+expect(CrashDiagnosticSanitizer.sanitize(Data("not json".utf8)) == nil, "Invalid MetricKit JSON fails closed")
+expect(CrashDiagnosticSanitizer.sanitize(Data("{\"password\":\"secret\"}".utf8)) == nil, "Unrecognized diagnostic fields cannot upload")
+expect(CrashDiagnosticSanitizer.sanitize(Data(repeating: 65, count: 4_000_001)) == nil, "MetricKit input size is bounded")
+let crashDebug = CrashDebugData(breadcrumbs: [CrashBreadcrumb(date: now, stage: "notification_received")], reports: [CrashDebugReport(id: UUID(), receivedAt: now, diagnosticJSON: filteredMetric)])
+let persistedDebug = try decoder.decode(CrashDebugData.self, from: encoder.encode(crashDebug))
+expect(persistedDebug.breadcrumbs.first?.stage == "notification_received" && persistedDebug.reports.first?.diagnosticJSON == filteredMetric, "Crash reports and pre-crash breadcrumbs survive local encoding")
+var crashPacket = privacyPacket; crashPacket.crashDebug = crashDebug
+let crashPacketData = try crashPacket.encoded()
+expect(crashPacketData.count < 131072, "Filtered crash report fits automatic diagnostic upload budget")
 print("ALL MODEL CHECKS PASSED")

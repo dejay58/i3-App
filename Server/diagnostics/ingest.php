@@ -20,7 +20,7 @@ $id = $body['packetID'] ?? '';
 $install = $body['installationID'] ?? '';
 $uuid = '/^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$/D';
 if (!is_string($id) || !preg_match($uuid, $id) || !is_string($install) || !preg_match($uuid, $install)) stopWith(400, 'bad_id');
-$topKeys = ['schema','packetID','installationID','appVersion','build','createdAt','remainingQuota','backgroundRefreshStatus','lowPowerMode','snapshot','events'];
+$topKeys = ['schema','packetID','installationID','appVersion','build','createdAt','remainingQuota','backgroundRefreshStatus','lowPowerMode','snapshot','events','crashDebug'];
 if (array_diff(array_keys($body), $topKeys)) stopWith(400, 'unexpected_fields');
 if (!is_array($body['events'] ?? null) || count($body['events']) > 200) stopWith(400, 'bad_events');
 // Reject free-form runtime text. Only typed event codes and numeric protocol status are accepted.
@@ -54,6 +54,33 @@ foreach (['appVersion','build'] as $key) if (!is_string($body[$key] ?? null) || 
 if (!is_string($body['createdAt'] ?? null) || strlen($body['createdAt']) > 40 || strtotime($body['createdAt']) === false) stopWith(400, 'bad_created_date');
 if (!is_int($body['remainingQuota'] ?? null) || $body['remainingQuota'] < 0 || $body['remainingQuota'] > 50) stopWith(400, 'bad_quota');
 if (!is_int($body['backgroundRefreshStatus'] ?? null) || !in_array($body['backgroundRefreshStatus'], [0,1,2], true) || !is_bool($body['lowPowerMode'] ?? null)) stopWith(400, 'bad_runtime_state');
+// Optional privacy-filtered MetricKit payload, compatible with older app packets.
+if (isset($body['crashDebug'])) {
+    $debug = $body['crashDebug'];
+    if (!is_array($debug) || array_diff(array_keys($debug), ['breadcrumbs','reports']) || !is_array($debug['breadcrumbs'] ?? null) || count($debug['breadcrumbs']) > 80 || !is_array($debug['reports'] ?? null) || count($debug['reports']) > 1) stopWith(400, 'bad_crash_debug');
+    $stages = ['app_launch','app_active','app_background','notification_received','notification_invalid','notification_parsed','route_queued','route_delivering','classification_start','classification_end','open_trip_start','open_trip_end','root_ready','detail_build','detail_appeared','detail_reload_start','detail_reload_end','detail_missing','background_upload_wake'];
+    foreach ($debug['breadcrumbs'] as $crumb) {
+        if (!is_array($crumb) || array_diff(array_keys($crumb), ['date','stage']) || !in_array($crumb['stage'] ?? '', $stages, true) || !is_string($crumb['date'] ?? null) || strlen($crumb['date']) > 40 || strtotime($crumb['date']) === false) stopWith(400, 'bad_breadcrumb');
+    }
+    function validMetricTree($tree, int $depth = 0): bool {
+        if (!is_array($tree) || $depth > 40) return false;
+        $containers = ['crashDiagnostics','hangDiagnostics','cpuExceptionDiagnostics','diskWriteExceptionDiagnostics','diagnosticMetaData','callStackTree','callStacks','callStackRootFrames','subFrames','frames','threads'];
+        $numbers = ['address','offsetIntoBinary','sampleCount','threadId','threadAttributed','exceptionType','exceptionCode','signal','cpuArchitecture','cpuSubtype','isCallStackPerThread'];
+        foreach ($tree as $key => $value) {
+            if (is_int($key)) { if (!validMetricTree($value, $depth + 1)) return false; }
+            elseif (in_array($key, $containers, true)) { if (!validMetricTree($value, $depth + 1)) return false; }
+            elseif (in_array($key, $numbers, true)) { if (!is_int($value) && !is_float($value) && !is_bool($value)) return false; }
+            elseif ($key === 'binaryUUID') { if (!is_string($value) || !preg_match('/^[a-fA-F0-9-]{36}$/D', $value)) return false; }
+            elseif (in_array($key, ['appBuildVersion','appVersion','appShortVersion','version'], true)) { if (!is_string($value) || !preg_match('/^[0-9.]{1,40}$/D', $value)) return false; }
+            else return false;
+        }
+        return true;
+    }
+    foreach ($debug['reports'] as $report) {
+        if (!is_array($report) || array_diff(array_keys($report), ['id','receivedAt','diagnosticJSON']) || !is_string($report['id'] ?? null) || !preg_match($uuid, $report['id']) || !is_string($report['receivedAt'] ?? null) || strlen($report['receivedAt']) > 40 || strtotime($report['receivedAt']) === false || !is_string($report['diagnosticJSON'] ?? null) || strlen($report['diagnosticJSON']) > 48000) stopWith(400, 'bad_crash_report');
+        if (!validMetricTree(json_decode($report['diagnosticJSON'], true))) stopWith(400, 'bad_metric_tree');
+    }
+}
 $dir = __DIR__ . '/private/packets';
 if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) stopWith(503, 'storage_unavailable');
 $lock = fopen(__DIR__ . '/private/write.lock', 'c');

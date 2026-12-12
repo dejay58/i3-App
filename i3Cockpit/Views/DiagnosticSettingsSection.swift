@@ -11,6 +11,10 @@ struct DiagnosticSettingsSection: View {
                 .onChange(of: upload.enabled) { _, enabled in
                     if enabled { store.scheduleDiagnostics(urgent: true) }
                 }
+            Text("Absturzdiagnose aktiv · iOS MetricKit + 80 gespeicherte Öffnungsschritte")
+                .font(.caption.weight(.semibold))
+            Text("Nach einer Absturzmeldung die App normal erneut öffnen. Verfügbare iOS-Berichte mit numerischen Aufrufstapeln werden automatisch mitgesendet, sofern Diagnoseversand aktiv ist. iOS kann Berichte verzögert liefern; ein Neustart allein ist kein Absturzbeweis. Keine Ausnahme-Meldungstexte, Dateipfade oder Mitteilungsinhalte werden übertragen.")
+                .font(.caption).foregroundStyle(.secondary)
             Text("Ziel: ki.dronepix.at · dein BMWCockpit-Speicher")
                 .font(.caption).foregroundStyle(.secondary)
             Text(upload.status).font(.caption)

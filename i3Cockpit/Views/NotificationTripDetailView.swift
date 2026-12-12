@@ -6,6 +6,10 @@ struct NotificationTripDetailView: View {
     let target: TripNotificationTarget
     @State private var trip: RecordedTrip?
 
+    init(target: TripNotificationTarget) {
+        self.target = target
+        CrashDebugRecorder.shared.mark("detail_build")
+    }
     var body: some View {
         List {
             if let trip {
@@ -40,7 +44,11 @@ struct NotificationTripDetailView: View {
         .onChange(of: store.tripArchiveRevision) { _, _ in reload() }
     }
 
-    private func reload() { trip = store.tripForNotification(target) }
+    private func reload() {
+        CrashDebugRecorder.shared.mark("detail_reload_start")
+        trip = store.tripForNotification(target)
+        CrashDebugRecorder.shared.mark(trip == nil ? "detail_missing" : "detail_reload_end")
+    }
     private func assign(_ category: TripClassification) {
         store.classifyTrip(id: target.tripID, vin: target.vin, category: category)
         reload()

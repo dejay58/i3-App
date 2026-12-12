@@ -98,6 +98,7 @@ struct DiagnosticPacket: Codable {
     let lowPowerMode: Bool
     let snapshot: DiagnosticSnapshot?
     let events: [DiagnosticEvent]
+    var crashDebug: CrashDebugData? = nil
 
     init(installationID: UUID, appVersion: String, build: String, now: Date, remainingQuota: Int,
          backgroundRefreshStatus: Int, lowPowerMode: Bool, snapshot: DiagnosticSnapshot?, events: [AppRuntimeEvent]) {

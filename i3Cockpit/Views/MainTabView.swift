@@ -37,7 +37,9 @@ struct MainTabView: View {
                 }
                 .environmentObject(store)
                 .environment(\.appTheme, theme)
-                .onAppear { store.logRuntime("Mitteilung", "Fahrtdetail aus Mitteilung angezeigt") }
+                .onAppear {
+                    CrashDebugRecorder.shared.mark("detail_appeared")
+                    store.logRuntime("Mitteilung", "Fahrtdetail aus Mitteilung angezeigt") }
             case .cost(let session):
                 ChargingCostEditor(session: session)
                     .environmentObject(store)
