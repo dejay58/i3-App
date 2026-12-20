@@ -14,6 +14,7 @@ enum TripGrouping {
         let today = calendar.startOfDay(for: now)
         // Unknown/business entries block their entire day, not just the adjacent pair.
         func dayEligible(_ trip: RecordedTrip) -> Bool {
+            guard trip.classification == .personal else { return false }
             let day = calendar.startOfDay(for: trip.startTime)
             guard day < today, calendar.isDate(trip.startTime, inSameDayAs: trip.endTime) else { return false }
             let next = calendar.date(byAdding: .day, value: 1, to: day)!
@@ -29,7 +30,7 @@ enum TripGrouping {
                     && trip.category == previous.category
                 let dayGap = calendar.dateComponents([.day], from: calendar.startOfDay(for: previous.endTime), to: calendar.startOfDay(for: trip.startTime)).day ?? 99
                 let personal = trip.manualGroupID == nil && previous.manualGroupID == nil
-                    && trip.category == .personal && previous.category == .personal
+                    && trip.classification == .personal && previous.classification == .personal
                     && trip.autoGroupingDisabled != true && previous.autoGroupingDisabled != true
                     && dayEligible(trip) && dayEligible(previous) && (0...1).contains(dayGap)
                     && trip.startTime >= previous.endTime
@@ -43,6 +44,21 @@ enum TripGrouping {
         }
         return Array(groups.reversed())
     }
+
+    /// Preserve original sections and their categories; disable automatic regrouping durably.
+    static func ungroup(_ entries: [RecordedTrip], ids: Set<UUID>, now: Date = Date()) -> [RecordedTrip] {
+        guard !ids.isEmpty, ids.isSubset(of: Set(entries.map(\.id))) else { return entries }
+        return entries.map { original in
+            guard ids.contains(original.id) else { return original }
+            var value = original
+            value.manualGroupID = nil
+            value.groupTitle = nil
+            value.autoGroupingDisabled = true
+            value.changeHistory = (value.changeHistory ?? []) + ["\(ISO8601DateFormatter().string(from: now)) Gruppierung aufgehoben; automatische Neugruppierung für diesen Abschnitt gesperrt."]
+            return value
+        }
+    }
+
 }
 
 enum TripListFilter: String, CaseIterable, Identifiable {

@@ -65,6 +65,15 @@ struct TripLogView: View {
                                 }
                                 if !selecting {
                                     TripClassificationButtons(ids: Set(group.entries.map { $0.id }))
+                                    if group.entries.count > 1 {
+                                        Button {
+                                            store.splitTripGroup(ids: Set(group.entries.map(\.id)))
+                                        } label: {
+                                            Label("Gruppierung aufheben", systemImage: "rectangle.split.1x2")
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .accessibilityHint("Zeigt die vorhandenen Einzelabschnitte und verhindert erneutes automatisches Gruppieren.")
+                                    }
                                 }
                             }
                         }
@@ -226,7 +235,7 @@ struct TripGroupDetailView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if entries.count > 1 {
-                Button("Zusammenfassung auflösen") { store.splitTripGroup(ids: ids) }
+                Button("Gruppierung aufheben") { store.splitTripGroup(ids: ids) }
             }
         }
         .scrollContentBackground(.hidden).background(theme.background).navigationTitle("Fahrtdetails")

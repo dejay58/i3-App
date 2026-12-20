@@ -129,11 +129,7 @@ extension VehicleStore {
     }
 
     func splitTripGroup(ids: Set<UUID>) {
-        for index in trips.indices where ids.contains(trips[index].id) {
-            trips[index].manualGroupID = nil
-            trips[index].autoGroupingDisabled = true
-            appendTripChange(index: index, text: "Gruppe aufgelöst, automatische Gruppierung für diesen Eintrag ausgesetzt")
-        }
+        trips = TripGrouping.ungroup(trips, ids: ids)
         persistSnapshotAndLists()
     }
 

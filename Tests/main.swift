@@ -405,4 +405,17 @@ expect(persistedDebug.breadcrumbs.first?.stage == "notification_received" && per
 var crashPacket = privacyPacket; crashPacket.crashDebug = crashDebug
 let crashPacketData = try crashPacket.encoded()
 expect(crashPacketData.count < 131072, "Filtered crash report fits automatic diagnostic upload budget")
+var unsetPrivate = p2; unsetPrivate.classification = nil
+expect(TripGrouping.groups(for: [p1, unsetPrivate]).count == 2, "Only explicitly classified private entries may auto-group")
+let ungroupedPrivate = TripGrouping.ungroup([p1, p2], ids: Set([p1.id, p2.id]))
+expect(TripGrouping.groups(for: ungroupedPrivate).count == 2, "One-action ungroup separates automatic private groups")
+expect(ungroupedPrivate.allSatisfy { $0.classification == .personal && $0.autoGroupingDisabled == true && $0.manualGroupID == nil }, "Ungroup preserves explicit private category and disables regrouping")
+let persistedUngroup = try decoder.decode([RecordedTrip].self, from: encoder.encode(ungroupedPrivate))
+expect(TripGrouping.groups(for: persistedUngroup).count == 2, "Ungroup survives save and reload")
+let manualUngroup = TripGrouping.ungroup([m1, m2], ids: Set([m1.id, m2.id]))
+expect(TripGrouping.groups(for: manualUngroup).count == 2, "One-action ungroup also separates manual business groups")
+let renamedUngroup = TripGrouping.ungroup(namedGroup, ids: nameIDs)
+expect(renamedUngroup.allSatisfy { $0.groupTitle == nil }, "Ungroup clears obsolete group names")
+expect(TripGrouping.ungroup([p1, p2, business], ids: Set([p1.id, p2.id])).last == business, "Ungroup leaves unrelated entries untouched")
+expect(ungroupedPrivate.map(\.id) == [p1.id, p2.id] && ungroupedPrivate.map(\.distanceKm) == [p1.distanceKm, p2.distanceKm], "Ungroup retains original IDs and distances")
 print("ALL MODEL CHECKS PASSED")
